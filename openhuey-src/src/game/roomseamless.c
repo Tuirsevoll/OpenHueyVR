@@ -206,6 +206,9 @@ int roomseamless_live_room(int room) {
 int roomseamless_actor_room_of_model(int model) {
     int id;
 
+    if (!seam_on()) {
+        return -1;   /* (Original: the draw pass is untouched) */
+    }
     for (id = 0; id < HACTOR_MAX; id++) {
         HBody *b = hactor_body(id);
 
@@ -1966,7 +1969,15 @@ void roomseamless_tick(struct Engine *ee) {
         return;   /* (the flat-screen game is untouched: no files read, nothing drawn) */
     }
     if (!seam_on()) {
+        int k;
+
         nb_free_all("room loading: Original");
+        for (k = 0; k < FOLLOW_MAX; k++) {
+            sFollow[k].used = 0;
+        }
+        memset(sLiveHold, 0, sizeof(sLiveHold));
+        memset(sLiveHoldAt, 0, sizeof(sLiveHoldAt));
+        sExitFrom = -1;
         if (sPending) {
             slog("seamless: handover ST_%03X->ST_%03X cancelled (room loading: Original)\n", sFrom, sTo);
             sPending = 0;
