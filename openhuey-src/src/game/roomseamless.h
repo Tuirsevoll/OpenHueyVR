@@ -128,13 +128,26 @@ int roomseamless_follower_actor(int i, int *room);
 /* 1 while the handover is in progress (a script's leaving-room runs inside it): the scripts use
  * it to tell a seamless crossing from an ordinary room change. */
 int roomseamless_handover(void);
-/* The room an actor's body is in, for the live set's draw and tick: -1 if that room is neither
- * the played one nor a drawn neighbour. */
+/* the drawn Actor of a hactor, by its name's model; -1 if it is not one the live set knows */
+int roomseamless_actor_model(int id);
 int roomseamless_live_room(int room);
-/* The debug words: SEAM_NB_*. */
+/* the room of its body if that is a drawn neighbour (it is drawn though the scripts hid it off
+ * screen); -1 otherwise */
+int roomseamless_actor_room_of_model(int model);
+/* a noise in the played room reaching the actor being run in a drawn neighbour through its
+ * opening; `door` -1 any. 1 if it reaches him. */
+int roomseamless_hear(int loud, int room, int door);
+/* the actor being run in a drawn neighbour starts through its opening (the N4 follower) */
+int roomseamless_live_come(void);
+/* its own tick is held from the crossing until `seam-through` has settled it */
+int roomseamless_live_hold(int id);
+void roomseamless_live_done(void);
+/* the debug words: SEAM_NB_*. */
 enum { SEAM_NB_OBJECTS, SEAM_NB_NPCS, SEAM_NB_AI, SEAM_NB_GHOST, SEAM_NB_TINT, SEAM_NB_LOG };
 void roomseamless_neighbour_debug(int what, int on);
 int roomseamless_neighbour_debug_on(int what);
+/* neighbour-info's text: the live set, the drawn rooms, their contents, last handover and sight */
+void roomseamless_neighbour_info(char *buf, size_t n);
 /* the neighbour pass's time for this eye (main.c, around portal_room) and one AI tick's */
 void roomseamless_note_draw(double ms);
 void roomseamless_note_ai(double ms);

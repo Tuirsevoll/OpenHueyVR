@@ -108,6 +108,7 @@ behaviour hewie-own
       2dup room-exit-leads drop fiona-room !  nip  along? if  fiona-left  else  drop  then
       tell-doing ;   \ (the story hands it to the room she comes into: what he does now, left behind)
   on seam-through ( -- )
+      seam-live-done
       0 his-alert !  0 his-scuffled !  0 his-at-door !  0 his-hide !  0 away!
       show-him  arrived  after-arriving ;
   on seam-follow-lost ( -- )  -1 fiona-left ;
@@ -168,7 +169,7 @@ behaviour hewie-own
   on activate ( -- )  0 his-2b !  0 his-2d !  0 his-stay !  100 hp!  hewie-played? if  start-afresh  then ;   \ (+0xF3588 cleared too)   \ (the story's 0x15, Hewie_Activate: afresh, at full health - in the run, played: Hewie_StartScene)
   on characters-still ( on -- )  his-held-still ! ;   \ (OpenHuey's: a reading on the dimmed screen)
   on tick ( -- )   \ (a scene having him - Character_Disable - his frame waits: the scene moves his model)
-      seam-follower? if  exit  then
+      seam-follower? seam-live? or if  exit  then
       along? his-held-still @ 0= and  flag-names:panic-starting facts:state-flag? 0= and if  model scene-has? dup his-in-cast !  if  tell-doing  else  frame  then  else  tell-doing  then
       -1 his-heard !  0 his-signals ! ;
   \ what he hears (the acoustics, each frame's end), the danger's signals, who has hold of her

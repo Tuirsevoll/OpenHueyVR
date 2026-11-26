@@ -2834,6 +2834,17 @@ void loot_spawn_room(int room, const Room *r) {
     }
 }
 
+int loot_room_count(int room) {
+    int i, n = 0;
+
+    for (i = 0; i < LOOT_N; i++) {
+        if (sProp[i].used && sProp[i].room == room) {
+            n++;
+        }
+    }
+    return n;
+}
+
 void loot_maintain(void) {
     int i, room;
 

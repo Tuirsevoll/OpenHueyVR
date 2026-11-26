@@ -426,13 +426,15 @@ behaviour stalking
       seam-handover? if
           my-mode @ after-her =  my-mode @ heading-for-her =  or if  seam-follow-start drop  then
       then ;
-  on seam-through ( -- )  settle  in-game @ if  come-into-play  then ;
+  on seam-through ( -- )  seam-live-done  settle  in-game @ if  come-into-play  then ;
   on seam-follow-lost ( -- )  gone-from-view ;
+  on noise-made ( loud room door -- )   \ (N5: a noise reaches him through a drawn neighbour's door)
+      seam-hear? if  heading-for-her mode!  seam-live-come drop  then ;
   on exit-chosen ( exit -- )  her-came ! ;   \ (the walkway turned under her: she is on its other side)
   on characters-still ( on -- )  still-held ! ;
   on tick ( -- )   \ (a scene having him - Character_Disable - his frame waits: the scene moves his model;
       \ given back he is shown, as the cast was made active: Cutscene_ReleaseActors' +0x29)
-      seam-follower? if  exit  then
+      seam-follower? seam-live? or if  exit  then
       my-model @ scene-has?  dup 0=  in-cast @ and if  0 hidden !  then  in-cast !
       in-game @ in-cast @ and if  tell-doing  loaded @ if  status  then  exit  then
       in-game @ still-held @ panic-starting state-flag? or and if  tell-doing  loaded @ if  status  then  exit  then   \ (held still: OpenHuey's; her panic's start)
@@ -510,7 +512,7 @@ end-behaviour
 : bodied ( floor -- ) ( F: width height -- )
     body-size  dup my-floor !  body-mask!  body-off  0 in-game !
     self subscribe tick  self subscribe entered-room  self subscribe exit-chosen  self subscribe write-save  self subscribe fiona-plight  self subscribe panic  self subscribe frame-end
-    self subscribe characters-still  self subscribe leaving-room ;
+    self subscribe characters-still  self subscribe leaving-room  self subscribe noise-made ;
 
 \ ---- Debilitas (debilitas.c Debilitas_Setup, DebilitasModel): 70 health (hard: 110), 5 across,
 \ 20 tall; his model O_DB0/DB0_000, its motion table, his sounds (bank 7); his own room (his

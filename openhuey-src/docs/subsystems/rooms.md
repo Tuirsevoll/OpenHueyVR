@@ -128,6 +128,50 @@ or more than 30 across) are not drawn in a paired room. A follower near her is p
 place only if that is on the new room's floor; otherwise he comes in by himself. `PROPS/seamless_all.txt`
 (from the connected map's report) lists every doorway the layout already joins.
 
+### The neighbour's objects (N1-N3)
+
+`room_load_view` loads the same glTF/PAC mesh and textures as `room_load`, and now also the room's
+nav mesh, its doors and its placed objects (PAC sections 12 and 15). It still touches no global:
+no `loot_reset`, `room_vases_reset`, `sprites_group_bank`, `vrlevers_reset`, `vrmirror_reset`,
+`vrspot_reset` or `props_clear`. `room_draw_view` draws the mesh, doors, placed objects, things
+(models only - the sprite batch is the played room's), loot (`loot_draw_room`, the prop's own room)
+and mod props (`draw_props_room`, the neighbour's lights) with `view_proj * T_other->played`. The
+portal's clip, the doorway window and the two-room look blend are unchanged.
+
+What a room was left as is kept in `roomseamless.c`'s per-room snapshot: visibility groups (a
+broken vase's parts, a gate's parts), each door's shown flag / swing / groups, each placed object's
+shown flag, pose, frame, alpha and script words (a lever's closure, a mirror's morph, a hiding
+leaf), and its grown vases. It is saved as the played room is left or a neighbour freed, and put
+back into a neighbour just loaded. A room this session has not seen is left at its asset defaults
+(with the courtyard gate cage at its scripted shut height); no room script runs to pose it. Loot
+props carry the room they belong to and are never reset by a seamless promotion; `loot_spawn_room`
+puts a neighbour's catalog sparkles where their facts are still off. Nothing in a neighbour can be
+grabbed, pulled, hidden in or picked up from the played room.
+
+### Neighbour NPCs (N4-N5)
+
+The scripts mark a stalker after her, or a trailing Hewie, during `leaving-room`
+(`seam-handover?`, `seam-follow-start`). C takes his path on the old room's nav before the swap,
+moves his body and drawn Actor along it, draws him in the old room's portal pass with that room's
+lights, and puts him into the new room at the doorway plane, sending `seam-through`. His own tick
+is held while he is a follower (`seam-follower?`), and a 20 s / no-path drop returns him to the
+normal `gone-from-view`.
+
+A character whose body is in a drawn neighbour is drawn in that neighbour's pass even if the scripts
+hid it off screen. The live set is one neighbour: the one whose doorway she is nearest (`N = 1`).
+He can see her through the opening (two nav segments, his 60-degree cone, 150 units round the
+door) and hear her noise through it (`seam-hear?`); either starts the same follower crossing
+(`seam-live-come`), and a crossing hold keeps his tick still until `seam-through` has settled him
+(`seam-live?`, `seam-live-done`; a 5-tick safety release). Other drawn rooms show geometry and
+objects, but their characters wait.
+
+### Debug words
+
+`neighbour-objects`, `neighbour-npcs`, `neighbour-ai`, `neighbour-ghost` (default off),
+`neighbour-tint`, `neighbour-log` (default off; `seam-log` traces the per-noise checks) and
+`neighbour-info` (the live set, the drawn rooms' counts, the last handover and sight/hearing).
+`HGA_NEIGHBOUR_STATS=1` prints the neighbour pass's ms/eye and the AI tick every 5 s.
+
 At a crossing the room being entered is not read again: if it is already loaded as a neighbour it is
 swapped into `gEngine.room` (`roomseamless_swap_in`) and finished with `room_promote` (sprite banks,
 nav, look, placed objects), and the room just left takes its slot - with its placed objects and

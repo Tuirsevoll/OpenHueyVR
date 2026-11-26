@@ -659,13 +659,20 @@ static void draw_actor_in_room(Engine *e, Actor *a, const Room *room, const Mat4
     int idx[3] = {-1, -1, -1};
     Vec3 c;
 
-    if (a == NULL || !a->used || !actor_shown(a)) {
+    if (a == NULL || !a->used) {
         return;
     }
     c = actor_center(a);
     room_lights_at(room, c, idx);
     lights_for_room(e, room, idx, light_root(a));
-    actor_draw(a, vp);
+    {
+        /* the scripts hid him while he was off screen; the live set shows him */
+        int shown = a->visible;
+
+        a->visible = 1;
+        actor_draw(a, vp);
+        a->visible = shown;
+    }
 }
 
 /* the original's renderer layers: drawn in order (Renderer_AddPacket's 53) */
@@ -770,15 +777,20 @@ static void portal_room(const SeamPortal *p, const Mat4 *vp, int layer_a, int la
             draw_props_room(&gEngine, p->room, &nvp);
         }
     }
-    /* the follower of the crossing: still in the room she left, drawn in its pass */
+    /* the characters in the neighbour: their own bodies' room, drawn in its pass. A follower
+     * of the crossing is one of these too; the portal's clip hides the ones off to the side. */
     if (layer_a == 1 && roomseamless_neighbour_debug_on(SEAM_NB_NPCS)) {
-        int k;
+        int id;
 
-        for (k = 0; k < SEAM_FOLLOW_SLOTS; k++) {
-            int from = -1;
-            int model = roomseamless_follower_actor(k, &from);
+        for (id = 0; id < HACTOR_MAX; id++) {
+            HBody *b = hactor_body(id);
+            int model;
 
-            if (model >= 0 && model < MAX_ACTORS && from == p->room->id) {
+            if (b == NULL || !b->has || b->room != p->room->id) {
+                continue;
+            }
+            model = roomseamless_actor_model(id);
+            if (model >= 0 && model < MAX_ACTORS) {
                 draw_actor_in_room(&gEngine, &gEngine.actors[model], p->room, &nvp);
             }
         }
@@ -991,9 +1003,11 @@ static void prepare_shadows(Engine *e) {
     render_shadows_begin();
     for (i = 0; i < MAX_ACTORS; i++) {
         Actor *a = &e->actors[i];
+        int in_neighbour;
 
         a->lights[0] = a->lights[1] = a->lights[2] = -1;
-        if (!actor_shown(a)) {
+        in_neighbour = roomseamless_actor_room_of_model(i) >= 0;
+        if (!actor_shown(a) && !in_neighbour) {
             /* Fiona's pose is not run at all when she is not drawn: the VR body and the arms
              * would be left where they were. Say why once a model, in VR. */
             if (vr_active() && a->used && strncmp(a->name, "O_FI", 4) == 0) {
@@ -1003,6 +1017,11 @@ static void prepare_shadows(Engine *e) {
             continue;
         }
         {
+            int was_visible = a->visible;
+
+            if (in_neighbour) {
+                a->visible = 1;   /* (the live set draws a character its scripts hid off screen) */
+            }
             actor_prepare(a);
             /* The headset is at her eyes: her head, face and hair are collapsed in the drawn mesh
              * so the view is not inside them. The VR body's own shrink (game/vrbody.c) does the
@@ -1026,7 +1045,12 @@ static void prepare_shadows(Engine *e) {
                     }
                 }
             }
-            light_actor(e, a);
+            if (!in_neighbour) {
+                light_actor(e, a);   /* (a neighbour's lights are its own room's, at the draw) */
+            }
+            if (in_neighbour) {
+                a->visible = was_visible;
+            }
         }
     }
     render_shadows_end();

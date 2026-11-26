@@ -760,3 +760,18 @@ look's frames and half again (60: LookFrames), a full 0.12 swing in its middle h
 eased back straight by 0.12 a frame; done once straight (search.fs `standing`; before, he stood 90 frames looking
 ahead). `Pursuer_StateKnockedThrough`'s down-between-halves case was ours already (his health 1, his step done).
 
+## Seamless doorways (OpenHuey VR)
+
+A seamless handover (`docs/subsystems/rooms.md`) can leave him in the room she left, drawn through the doorway:
+during `leaving-room` the scripts call `seam-follow-start` when his mode is after her or heading for her, and C
+walks his body/Actor along a path taken on that room's nav before the swap. His own `tick` is held while
+`seam-follower?`; at the plane he is put into the new room and `seam-through` resumes him with `come-into-play`
+(and so `chase-start` if he was after her). A 20 s or no-path drop gives him back to `gone-from-view`.
+
+In a drawn neighbour he is drawn even when the scripts hid him off screen. The live set is one neighbour (the
+nearest doorway): `senses` are not run in that room, but C tests his sight through the opening (two nav segments,
+his 60-degree cone, 150 units round the door) and his hearing of a `noise-made` in her room through it
+(`seam-hear?`). Either sends `stalker-hunt` and starts the same crossing (`seam-live-come`). A crossing hold
+(`seam-live?`/`seam-live-done`) keeps his tick still until `seam-through` has settled him. `neighbour-ghost` on
+(or `neighbour-ai` off) leaves him a drawn, animated model with no senses.
+
