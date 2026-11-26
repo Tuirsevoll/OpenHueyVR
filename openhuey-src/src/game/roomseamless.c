@@ -8,6 +8,7 @@
 #include "camdirector.h"
 #include "loot.h"
 #include "progress.h"
+#include "props.h"
 #include "../core/files.h"
 #include "../hactor/hactor.h"
 #include "../platform/vr.h"
@@ -130,7 +131,7 @@ static int sNbStats = -1;
 static double sNbDrawMs, sNbDrawWorst, sNbAiMs, sNbAiWorst;
 static int sNbDrawN, sNbAiN;
 static long sNbStatsAt;
-static char sLastHandover[160], sLastSight[160];
+static char sLastHandover[160], sLastSight[160], sLastRefused[160];
 static void nb_stats(Engine *e);
 static int seam_on(void);
 static void slog(const char *fmt, ...);
@@ -316,6 +317,16 @@ int roomseamless_in_neighbour(void) {
     HBody *b = hactor_body(hactor_self());
 
     return b != NULL && b->has && roomseamless_is_neighbour(b->room);
+}
+
+void roomseamless_refuse_stalker_in(void) {
+    HBody *b = hactor_body(hactor_self());
+    int room = b != NULL && b->has ? b->room : -1;
+
+    slog("neighbour: refused second stalker-in of %s in ST_%03X (already in the live set)\n",
+         hactor_name(hactor_self()), room);
+    snprintf(sLastRefused, sizeof(sLastRefused), "tick %ld %s in ST_%03X", (long)gEngine.ticks,
+             hactor_name(hactor_self()), room);
 }
 
 void roomseamless_live_done(void) {
@@ -2478,23 +2489,33 @@ void roomseamless_neighbour_info(char *buf, size_t n) {
                    sNbObjects, sNbNpcs, sNbAi, sNbGhost, sNbTint, sNbLog, rooms, snaps, follows, actors);
     for (i = 0; i < SEAM_ACT_MAX && len > 0 && (size_t)len < n; i++) {
         NbRoomState *st;
+        int props = 0, k;
 
         if (sNb[i].id < 0) {
             continue;
         }
+        for (k = 0; k < MAX_PROPS; k++) {
+            Prop *p = props_get(k);
+
+            if (p != NULL && p->shown && p->room == sNb[i].id) {
+                props++;
+            }
+        }
         st = nb_state(sNb[i].id, 0);
         len += snprintf(buf + len, n - (size_t)len,
-                        "  ST_%03X: placed %d, doors %d, loot %d, look %s; snapshot %ld tick(s) old\n", sNb[i].id,
-                        sNb[i].placed.n,
+                        "  ST_%03X: placed %d, doors %d, loot %d, things %d, props %d, look %s; snapshot %ld tick(s) old\n",
+                        sNb[i].id, sNb[i].placed.n,
                         sNb[i].doors[0].present + sNb[i].doors[1].present + sNb[i].doors[2].present +
                             sNb[i].doors[3].present + sNb[i].doors[4].present + sNb[i].doors[5].present +
                             sNb[i].doors[6].present + sNb[i].doors[7].present,
-                        loot_room_count(sNb[i].id), sNbLook[i].has_fog ? "fog" : "own",
-                        st != NULL ? (long)e->ticks - st->at : -1L);
+                        loot_room_count(sNb[i].id), things_room_count(sNb[i].id), props,
+                        sNbLook[i].has_fog ? "fog" : "own", st != NULL ? (long)e->ticks - st->at : -1L);
     }
     if (len > 0 && (size_t)len < n) {
-        len += snprintf(buf + len, n - (size_t)len, "  last handover: %s\n  last sight: %s\n",
-                        sLastHandover[0] ? sLastHandover : "none", sLastSight[0] ? sLastSight : "none");
+        len += snprintf(buf + len, n - (size_t)len,
+                        "  last handover: %s\n  last sight/hear: %s\n  last refused stalker-in: %s\n",
+                        sLastHandover[0] ? sLastHandover : "none", sLastSight[0] ? sLastSight : "none",
+                        sLastRefused[0] ? sLastRefused : "none");
     }
 }
 

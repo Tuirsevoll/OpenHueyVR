@@ -144,6 +144,7 @@ int roomseamless_live_hold(int id);
 void roomseamless_live_done(void);
 /* the actor being run has a body in a drawn neighbour (a second stalker-in must not move him) */
 int roomseamless_in_neighbour(void);
+void roomseamless_refuse_stalker_in(void);
 /* the debug words: SEAM_NB_*. */
 enum { SEAM_NB_OBJECTS, SEAM_NB_NPCS, SEAM_NB_AI, SEAM_NB_GHOST, SEAM_NB_TINT, SEAM_NB_LOG };
 void roomseamless_neighbour_debug(int what, int on);

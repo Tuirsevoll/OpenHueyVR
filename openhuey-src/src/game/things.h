@@ -54,6 +54,8 @@ int things_events(int i);
 void things_step(int room, int running);
 /* drawn: those in `room` (the models; the sprites as they're written) */
 void things_draw(int room, const Mat4 *view_proj);
+/* how many things are in the room now (neighbour-info) */
+int things_room_count(int room);
 /* the same for a room drawn beside the played one: `sprites` 0 skips the kinds that are drawn
  * from the sprite batches (the batch is the played room's and is not clipped to a doorway);
  * the models are drawn at once, with the given view. */

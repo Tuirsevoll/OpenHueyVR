@@ -544,7 +544,6 @@ void things_draw(int room, const Mat4 *view_proj) {
 void things_draw_room(int room, const Mat4 *view_proj, int sprites) {
     Sprite *ball, *powder;
     int i, nb = 0, np = 0;
-
     sprite_batches();
     ball = sBall >= 0 ? sprites_records(sBall, THINGS_MAX) : NULL;
     powder = sPowder >= 0 ? sprites_records(sPowder, THINGS_MAX) : NULL;
@@ -603,6 +602,17 @@ void things_draw_room(int room, const Mat4 *view_proj, int sprites) {
     if (sPowder >= 0) {
         sprites_records(sPowder, np);
     }
+}
+
+int things_room_count(int room) {
+    int i, n = 0;
+
+    for (i = 0; i < THINGS_MAX; i++) {
+        if (sThings[i].used && sThings[i].room == room) {
+            n++;
+        }
+    }
+    return n;
 }
 
 void things_extra_powder(Vec3 at, int kind) {
