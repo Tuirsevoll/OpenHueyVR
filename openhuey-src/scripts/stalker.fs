@@ -429,7 +429,10 @@ behaviour stalking
   on seam-through ( -- )  seam-live-done  settle  in-game @ if  come-into-play  then ;
   on seam-follow-lost ( -- )  gone-from-view ;
   on noise-made ( loud room door -- )   \ (N5: a noise reaches him through a drawn neighbour's door)
-      seam-hear? if  heading-for-her mode!  seam-live-come drop  then ;
+      {: loud room door :}
+      loud hear-threshold @ > if
+          loud room door seam-hear? if  heading-for-her mode!  seam-live-come drop  then
+      then ;
   on exit-chosen ( exit -- )  her-came ! ;   \ (the walkway turned under her: she is on its other side)
   on characters-still ( on -- )  still-held ! ;
   on tick ( -- )   \ (a scene having him - Character_Disable - his frame waits: the scene moves his model;

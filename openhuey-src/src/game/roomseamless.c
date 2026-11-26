@@ -7,6 +7,7 @@
 #include "areas.h"
 #include "camdirector.h"
 #include "loot.h"
+#include "progress.h"
 #include "../core/files.h"
 #include "../hactor/hactor.h"
 #include "../platform/vr.h"
@@ -127,6 +128,7 @@ static int sDbgPortal = 1, sDbgOutline, sDbgTint, sDbgLog;
 static int sNbObjects = 1, sNbNpcs = 1, sNbAi = 1, sNbGhost, sNbTint, sNbLog;
 static int sNbStats = -1;
 static double sNbDrawMs, sNbDrawWorst, sNbAiMs, sNbAiWorst;
+static int sNbDrawN, sNbAiN;
 static long sNbStatsAt;
 static char sLastHandover[160], sLastSight[160];
 static void nb_stats(Engine *e);
@@ -143,6 +145,11 @@ static int nav_tri(const NavMesh *n, Vec3 p, float climb) {
     float h;
 
     return navmesh_find(n, p, climb, &h);
+}
+
+/* flag-names.fs $9: she is hidden; a stalker's sight does not find her (his hearing still may) */
+static int fiona_hidden_now(void) {
+    return (gProgress.state[0x9 >> 5] >> (0x9 & 31)) & 1;
 }
 
 /* ---- the follower of a seamless handover (N4) ----
@@ -215,7 +222,7 @@ static Actor *actor_of_hactor(int id) {
         const char *hactor, *prefix;
     } kMap[] = {
         {"hewie", "O_HEW"}, {"debilitas", "O_DB0"}, {"daniella", "O_DNL"}, {"riccardo", "O_RCG"},
-        {"tintstalker", "O_RCT"}, {"lorenzo", "O_LRO"}, {"lorenzo2", "O_LRY"},
+        {"tintstalker", "O_RCT"}, {"lorenzo2", "O_LRY"}, {"lorenzo", "O_LRO"},
     };
     const char *name = hactor_name(id);
     size_t k;
@@ -262,9 +269,7 @@ static void follow_drop(SeamFollower *f, const char *why) {
     }
     slog("follower: %s dropped (%s)%s\n", hactor_name(f->actor), why,
          sNbLog ? " - his own gone-from-view applies" : "");
-    if (strcmp(why, "timed out") == 0) {
-        follow_send(f, "seam-follow-lost");
-    }
+    follow_send(f, "seam-follow-lost");
     f->used = 0;
     live_hold_set(f->actor, 0);
 }
@@ -548,7 +553,7 @@ static int live_can_see(Engine *e, const ActiveSeam *s, HBody *hb, Room *nb) {
     float d1, d2, face;
     int tri_his, tri_open_b, tri_open_a, tri_her;
 
-    if (fb == NULL || !fb->has || fb->room != e->room.id) {
+    if (fb == NULL || !fb->has || fb->room != e->room.id || fiona_hidden_now()) {
         return 0;
     }
     if (gateway_open(&e->room, s->my_exit) != 1 || door_swing(&e->room, s->my_exit) < SEAMLESS_DOOR_OPEN) {
@@ -664,6 +669,14 @@ static void followers_tick(Engine *e) {
     Uint64 t0 = SDL_GetPerformanceCounter();
     int i;
 
+    if (!sNbNpcs) {
+        for (i = 0; i < FOLLOW_MAX; i++) {
+            if (sFollow[i].used) {
+                follow_drop(&sFollow[i], "neighbour-npcs off");
+            }
+        }
+        return;
+    }
     for (i = 0; i < FOLLOW_MAX; i++) {
         SeamFollower *f = &sFollow[i];
         HBody *b;
@@ -2269,6 +2282,7 @@ void roomseamless_note_draw(double ms) {
         ms = 0.0;
     }
     sNbDrawMs += ms;
+    sNbDrawN++;
     if (ms > sNbDrawWorst) {
         sNbDrawWorst = ms;
     }
@@ -2279,6 +2293,7 @@ void roomseamless_note_ai(double ms) {
         ms = 0.0;
     }
     sNbAiMs += ms;
+    sNbAiN++;
     if (ms > sNbAiWorst) {
         sNbAiWorst = ms;
     }
@@ -2310,12 +2325,13 @@ static void nb_stats(Engine *e) {
                      sNb[i].doors[6].present + sNb[i].doors[7].present;
         }
     }
-    fprintf(stderr, "neighbour stats: tick %ld rooms %d (placed %d, doors %d), draw %.3f ms/eye (worst %.3f), "
-                    "ai %.3f ms (worst %.3f), objects %d npcs %d ai %d ghost %d\n",
-            (long)e->ticks, loaded, placed, doors, sNbDrawMs / (double)(150 * 2), sNbDrawWorst, sNbAiMs / 150.0,
-            sNbAiWorst, sNbObjects, sNbNpcs, sNbAi, sNbGhost);
-    sNbDrawMs = sNbDrawWorst = 0.0;
-    sNbAiMs = sNbAiWorst = 0.0;
+    fprintf(stderr, "neighbour stats: tick %ld rooms %d (placed %d, doors %d), draw %.3f ms/eye (worst %.3f, %d), "
+                    "ai %.3f ms (worst %.3f, %d), objects %d npcs %d ai %d ghost %d\n",
+            (long)e->ticks, loaded, placed, doors, sNbDrawN > 0 ? sNbDrawMs / (double)sNbDrawN : 0.0,
+            sNbDrawWorst, sNbDrawN, sNbAiN > 0 ? sNbAiMs / (double)sNbAiN : 0.0, sNbAiWorst, sNbAiN, sNbObjects,
+            sNbNpcs, sNbAi, sNbGhost);
+    sNbDrawMs = sNbDrawWorst = sNbAiMs = sNbAiWorst = 0.0;
+    sNbDrawN = sNbAiN = 0;
     sNbStatsAt = e->ticks;
 }
 
