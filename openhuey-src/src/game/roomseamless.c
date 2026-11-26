@@ -204,19 +204,35 @@ int roomseamless_live_room(int room) {
 /* the drawn model's body is in a drawn neighbour: it must be prepared and drawn even though the
  * scripts hid it while it was off screen (the live set shows it) */
 int roomseamless_actor_room_of_model(int model) {
-    int id;
+    static int room_of[MAX_ACTORS];
+    static long at = -1;
+    int id, i;
 
     if (!seam_on()) {
         return -1;   /* (Original: the draw pass is untouched) */
     }
-    for (id = 0; id < HACTOR_MAX; id++) {
-        HBody *b = hactor_body(id);
+    if (model < 0 || model >= MAX_ACTORS) {
+        return -1;
+    }
+    if (at != gEngine.ticks) {   /* (once a tick: the draw prep asks for every actor) */
+        at = gEngine.ticks;
+        for (i = 0; i < MAX_ACTORS; i++) {
+            room_of[i] = -1;
+        }
+        for (id = 0; id < HACTOR_MAX; id++) {
+            HBody *b = hactor_body(id);
+            int m;
 
-        if (b != NULL && b->has && roomseamless_actor_model(id) == model && roomseamless_is_neighbour(b->room)) {
-            return b->room;
+            if (b == NULL || !b->has || !roomseamless_is_neighbour(b->room)) {
+                continue;
+            }
+            m = roomseamless_actor_model(id);
+            if (m >= 0 && m < MAX_ACTORS) {
+                room_of[m] = b->room;
+            }
         }
     }
-    return -1;
+    return room_of[model];
 }
 
 /* the drawn Actor of a hactor (the model a character's scripts loaded), by its name's model */
