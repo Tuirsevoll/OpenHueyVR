@@ -849,6 +849,24 @@ void room_vase_note(Room *r, int group, Vec3 origin, float scale) {
     vases_known_note(r);
 }
 
+/* a snapshot's grown vases for a room drawn beside the played one: its mesh was grown already
+ * (vases_grow_known), so this keeps the record with the Room and in the known table - a later
+ * promotion restores the same notes instead of growing the vases again. */
+void room_vases_adopt(Room *r, const RoomVases *v) {
+    if (r == NULL || v == NULL || !v->saved) {
+        return;
+    }
+    r->vases = *v;
+    if (r->id >= 0 && r->id < VASE_KNOWN_ROOMS) {
+        if (sVaseKnown[r->id] == NULL) {
+            sVaseKnown[r->id] = calloc(1, sizeof(RoomVases));
+        }
+        if (sVaseKnown[r->id] != NULL) {
+            *sVaseKnown[r->id] = *v;
+        }
+    }
+}
+
 static void room_vases_sync(Room *r) {
     float scale, k;
     int i;
@@ -925,7 +943,9 @@ void room_promote(Room *r) {
     size_t size;
     const uint8_t *sec;
 
-    loot_reset();
+    /* The loot of the room being promoted is the loot it had as a neighbour: it is not reset.
+     * A draw-only room has no props of its own yet; its scripts spawn them on entered-room, and
+     * loot_sparkle's no-second-copy rule keeps a room she has visited before from doubling them. */
     if (r->vases.saved) {   /* (its vases are grown already in its mesh: as they were, not again) */
         vases_restore(&r->vases);
     } else {
@@ -934,12 +954,14 @@ void room_promote(Room *r) {
     /* the effects' textures: groups 0 and 0x15 of the cache (RoomMgr_MakeCurrent) */
     sprites_group_bank(0, room_bank(r, PAC_TEXTURES, "textures.TEX"));
     sprites_group_bank(0x15, room_bank(r, PAC_TEXTURES2, "effects.TEX"));
-    sec = pac_section(&r->pac, PAC_NAV, &size);
-    navmesh_build(&r->nav, sec, size);
-    sec = pac_section(&r->pac, PAC_NAV3, &size);
-    navmesh_take_flags(&r->nav, sec, sec != NULL ? size : 0);
+    if (r->nav.ntris == 0) {   /* (a draw-only room loaded it for its doorway and pathing) */
+        sec = pac_section(&r->pac, PAC_NAV, &size);
+        navmesh_build(&r->nav, sec, size);
+        sec = pac_section(&r->pac, PAC_NAV3, &size);
+        navmesh_take_flags(&r->nav, sec, sec != NULL ? size : 0);
+    }
     load_look(r);
-    {
+    if (r->placed.n == 0) {   /* (its objects came with the neighbour load: do not load them twice) */
         size_t asize = 0;
         const uint8_t *anims = pac_section(&r->pac, PAC_PLACED2, &asize);
 
@@ -1038,13 +1060,29 @@ int room_load_view(Room *r, int id) {
         render_mesh_upload(&r->gpu, r->mesh.v, r->mesh.nv);
     }
     load_textures(r);
+    /* (the nav mesh too: a neighbour's doorway, a follower's path and a live-set actor's floor
+     * are all on its own mesh. It is per-Room state, not a global.) */
+    sec = pac_section(&r->pac, PAC_NAV, &size);
+    navmesh_build(&r->nav, sec, size);
+    sec = pac_section(&r->pac, PAC_NAV3, &size);
+    navmesh_take_flags(&r->nav, sec, sec != NULL ? size : 0);
     load_lights(r);
     load_doors(r);
+    {
+        size_t asize = 0;
+        const uint8_t *anims = pac_section(&r->pac, PAC_PLACED2, &asize);
+
+        sec = pac_section(&r->pac, PAC_PLACED, &size);
+        placed_load(&r->placed, sec, sec != NULL ? size : 0, anims, asize);
+    }
     if (r->mesh.ndyn > 0) {
         r->moving_v = malloc((size_t)r->mesh.ndv * 3 * sizeof(MeshVertex));
         r->moving_d = malloc((size_t)r->mesh.ndyn * sizeof(MeshDraw));
     }
     vases_grow_known(r);
+    /* the shown / posed state it was left in, if this session has it (a door's swing, a lever
+     * half pulled, a vase broken, an object a script hides); never a room script */
+    roomseamless_room_state_restore(r);
     return 1;
 }
 
@@ -1052,10 +1090,13 @@ int room_load_view(Room *r, int id) {
 void room_free_view(Room *r) {
     int i;
 
-    if (r == NULL || r->id < 0) {
-        if (r != NULL) {
-            r->id = -1;
-        }
+    if (r == NULL) {
+        return;
+    }
+    /* what it was left as, for the next time it is drawn beside the played room */
+    roomseamless_room_state_save(r);
+    if (r->id < 0) {
+        r->id = -1;
         return;
     }
     for (i = 0; i < r->ntextures; i++) {
@@ -1301,10 +1342,9 @@ void room_draw_view(Room *r, const Mat4 *view_proj, int layer, int skip_door) {
             }
         }
     }
-    if (r->view_placed) {   /* (the room just left: its objects are as its scripts left them) */
-        placed_draw(&r->placed, view_proj, r->textures, r->ntextures, layer);
-    }
-    /* (else no placed_draw: a draw-only room's placed objects have not had its came-in) */
+    /* (a neighbour too: its snapshot restored the objects' shown / posed state; a room just
+     * left keeps its own, as its scripts left them) */
+    placed_draw(&r->placed, view_proj, r->textures, r->ntextures, layer);
     render_mesh_ps2_clip(0);
 }
 

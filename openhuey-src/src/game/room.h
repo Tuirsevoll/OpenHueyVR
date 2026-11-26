@@ -119,6 +119,9 @@ void room_draw_view(Room *r, const Mat4 *view_proj, int layer, int skip_door);
 float room_vase_scale(void);
 void room_vases_reset(void);
 void room_vase_note(Room *r, int group, Vec3 origin, float scale);
+/* a room drawn beside the played one: keep the grown vases a snapshot has for it (the mesh was
+ * already grown by vases_grow_known, so only the room's and the known table's record change) */
+void room_vases_adopt(Room *r, const RoomVases *v);
 /* the room's own look again, as its file has it (after scripts changed it) */
 void room_reset_look(Room *r);
 /* one effect of the room's look from its parameters, as the scripts send them: slot 0x1C depth

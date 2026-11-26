@@ -109,6 +109,76 @@ static unsigned sSuppressedMask;   /* (the exits already logged for this room) *
 
 /* the debug words (seam-portal, seam-outline, seam-tint, seam-log) */
 static int sDbgPortal = 1, sDbgOutline, sDbgTint, sDbgLog;
+/* the neighbour's parts (N6): objects (placed, doors, loot, things, props, VR props), NPCs,
+ * full AI, the ghost fallback, the blue tint and its log */
+static int sNbObjects = 1, sNbNpcs = 1, sNbAi = 1, sNbGhost, sNbTint, sNbLog = 1;
+static int sNbStats = -1;
+static double sNbDrawMs, sNbDrawWorst, sNbAiMs, sNbAiWorst;
+static long sNbStatsAt;
+
+/* ---- the room state a seamless handover keeps (N1..N3) ---- */
+/* The played room's scripts show, hide, pose and break its placed objects and step its doors.
+ * A room drawn beside the played one runs none of them, so the state it was left in is kept
+ * here: visibility groups, doors, each placed object's shown bit, pose, animation frame, morph
+ * and script words, and its grown vases. Nothing here runs a room script or touches a global
+ * except the vase note which is the played room's own. */
+#define NB_STATE_MAX 64
+typedef struct NbPlacedState {
+    char name[16];
+    int shown, loop, paused, hiding_leaf;
+    float alpha;
+    Vec3 rot, pos;
+    int frame;
+    int has_keys;
+    uint32_t words[0x80 / 4];
+    int morph_a, morph_b;
+    float morph_t;
+} NbPlacedState;
+typedef struct NbDoorState {
+    int shown, mode, closing;
+    float swing, target;
+    uint32_t groups[8];
+} NbDoorState;
+typedef struct NbRoomState {
+    int used, id;
+    uint32_t groups[8];
+    NbDoorState doors[ROOM_DOORS];
+    int nplaced;
+    NbPlacedState placed[PLACED_MAX];
+    int have_vases;
+    RoomVases vases;
+} NbRoomState;
+static NbRoomState sNbState[NB_STATE_MAX];
+
+static NbRoomState *nb_state(int id, int make) {
+    int i, free_slot = -1;
+
+    if (id < 0) {
+        return NULL;
+    }
+    for (i = 0; i < NB_STATE_MAX; i++) {
+        if (sNbState[i].used && sNbState[i].id == id) {
+            return &sNbState[i];
+        }
+        if (!sNbState[i].used && free_slot < 0) {
+            free_slot = i;
+        }
+    }
+    if (!make || free_slot < 0) {
+        return NULL;
+    }
+    memset(&sNbState[free_slot], 0, sizeof(sNbState[free_slot]));
+    sNbState[free_slot].used = 1;
+    sNbState[free_slot].id = id;
+    return &sNbState[free_slot];
+}
+
+static const char *nb_state_placed_name(const NbPlacedState *p) {
+    char *n = (char *)p->name;
+
+    n[sizeof(p->name) - 1] = 0;
+    return n;
+}
 
 /* Seamless is on in the headset with the option set; HGA_SEAM_FLAT=1 turns it on in the flat-screen game too
  * (a debugging aid: stills of the doorways through --hidden --eval and screenshot) */
@@ -724,6 +794,148 @@ void roomseamless_reset(void) {
     sSuppressedMask = 0;
 }
 
+void roomseamless_room_state_save(const Room *r) {
+    NbRoomState *st;
+    int i;
+
+    if (!seam_on() || r == NULL || r->id < 0) {
+        return;
+    }
+    st = nb_state(r->id, 1);
+    if (st == NULL) {
+        return;
+    }
+    memcpy(st->groups, r->groups, sizeof(st->groups));
+    for (i = 0; i < ROOM_DOORS; i++) {
+        const RoomDoor *d = &r->doors[i];
+
+        st->doors[i].shown = d->shown;
+        st->doors[i].mode = d->mode;
+        st->doors[i].closing = d->closing;
+        st->doors[i].swing = d->swing;
+        st->doors[i].target = d->target;
+        memcpy(st->doors[i].groups, d->groups, sizeof(st->doors[i].groups));
+    }
+    st->nplaced = r->placed.n < PLACED_MAX ? r->placed.n : PLACED_MAX;
+    for (i = 0; i < st->nplaced; i++) {
+        const Placed *p = &r->placed.p[i];
+        NbPlacedState *s = &st->placed[i];
+
+        memcpy(s->name, p->name, sizeof(s->name));
+        s->name[sizeof(s->name) - 1] = 0;
+        s->shown = p->shown;
+        s->loop = p->loop;
+        s->paused = p->paused;
+        s->hiding_leaf = p->hiding_leaf;
+        s->alpha = p->alpha;
+        s->rot = p->rot;
+        s->pos = p->pos;
+        s->frame = p->frame;
+        s->has_keys = p->keys != NULL;
+        memcpy(s->words, p->words, sizeof(s->words));
+        s->morph_a = p->morph_a;
+        s->morph_b = p->morph_b;
+        s->morph_t = p->morph_t;
+    }
+    if (r == &gEngine.room) {
+        room_vases_stash((Room *)r);
+    }
+    st->have_vases = r->vases.saved;
+    if (st->have_vases) {
+        st->vases = r->vases;
+    }
+    slog("neighbour: ST_%03X snapshot saved (%d placed, vases %d)\n", r->id, st->nplaced, st->have_vases);
+}
+
+void roomseamless_room_state_restore(Room *r) {
+    NbRoomState *st;
+    int i, restored = 0;
+
+    if (r == NULL || r->id < 0) {
+        return;
+    }
+    st = nb_state(r->id, 0);
+    if (st == NULL) {
+        slog("neighbour: ST_%03X has not been visited this session: asset defaults, no room script\n", r->id);
+        return;
+    }
+    memcpy(r->groups, st->groups, sizeof(r->groups));
+    for (i = 0; i < ROOM_DOORS; i++) {
+        RoomDoor *d = &r->doors[i];
+        const NbDoorState *s = &st->doors[i];
+
+        d->shown = s->shown;
+        d->mode = s->mode;
+        d->closing = s->closing;
+        d->swing = s->swing;
+        d->target = s->target;
+        memcpy(d->groups, s->groups, sizeof(d->groups));
+    }
+    for (i = 0; i < st->nplaced; i++) {
+        const NbPlacedState *s = &st->placed[i];
+        Placed *p = placed_named(&r->placed, nb_state_placed_name(s));
+
+        if (p == NULL) {
+            continue;   /* (a story version may have a different set: skip, do not guess) */
+        }
+        p->shown = s->shown;
+        p->loop = s->loop;
+        p->hiding_leaf = s->hiding_leaf;
+        p->alpha = s->alpha;
+        p->rot = s->rot;
+        p->pos = s->pos;
+        p->frame = s->frame;
+        memcpy(p->words, s->words, sizeof(p->words));
+        p->morph_a = s->morph_a - 1;   /* (force placed_tick to rebuild the morph this tick) */
+        p->morph_b = s->morph_b;
+        p->morph_t = s->morph_t;
+        if (s->has_keys) {
+            placed_anim(&r->placed, p, 0, s->loop);
+            if (p->keys != NULL) {
+                placed_frame_set_f(&r->placed, p, (float)s->frame);
+                p->paused = s->paused;   /* (a looping decoration goes on from its frame) */
+            }
+        } else {
+            p->keys = NULL;
+            p->paused = s->paused;
+        }
+        restored++;
+    }
+    if (st->have_vases) {
+        room_vases_adopt(r, &st->vases);
+    }
+    slog("neighbour: ST_%03X snapshot restored (%d of %d placed, groups %08X %08X)\n", r->id, restored,
+         st->nplaced, r->groups[0], r->groups[1]);
+}
+
+Room *roomseamless_room(int id) {
+    int i;
+
+    if (id < 0) {
+        return NULL;
+    }
+    if (gEngine.room.id == id) {
+        return &gEngine.room;
+    }
+    for (i = 0; i < SEAM_ACT_MAX; i++) {
+        if (sNb[i].id == id) {
+            return &sNb[i];
+        }
+    }
+    return NULL;
+}
+
+int roomseamless_is_neighbour(int id) {
+    int i;
+
+    for (i = 0; i < SEAM_ACT_MAX; i++) {
+        if (sNb[i].id == id) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 int roomseamless_go(int exit) {
     Engine *e = &gEngine;
     HBody *b;
@@ -824,6 +1036,9 @@ void roomseamless_load_begin(int id) {
     /* (a room (re)load, a save's included: its place is not a step across the line, and its
      * doorways are worked out afresh) */
     sActRoom = -1;
+    if (seam_on() && gEngine.room.id >= 0) {
+        roomseamless_room_state_save(&gEngine.room);   /* (what the room is left as) */
+    }
     if (!sPending || id != sTo || gEngine.room.id != sFrom) {
         return;
     }
@@ -1073,6 +1288,15 @@ void roomseamless_tick(struct Engine *ee) {
     }
     actives_refresh(e);
     neighbours_update(e);
+    /* the neighbour's objects and doors step (a hanging thing swings, a flame flickers); its
+     * room scripts do not run, and nothing here touches the played room's globals */
+    if (sNbObjects) {
+        for (i = 0; i < SEAM_ACT_MAX; i++) {
+            if (sNb[i].id >= 0) {
+                room_tick(&sNb[i]);
+            }
+        }
+    }
     if (sActN == 0) {
         return;
     }
@@ -1346,6 +1570,29 @@ void roomseamless_debug(int what, int on) {
     case SEAM_DBG_TINT: sDbgTint = on != 0; break;
     case SEAM_DBG_LOG: sDbgLog = on != 0; break;
     }
+}
+
+void roomseamless_neighbour_debug(int what, int on) {
+    switch (what) {
+    case SEAM_NB_OBJECTS: sNbObjects = on != 0; break;
+    case SEAM_NB_NPCS: sNbNpcs = on != 0; break;
+    case SEAM_NB_AI: sNbAi = on != 0; break;
+    case SEAM_NB_GHOST: sNbGhost = on != 0; break;
+    case SEAM_NB_TINT: sNbTint = on != 0; break;
+    case SEAM_NB_LOG: sNbLog = on != 0; break;
+    }
+}
+
+int roomseamless_neighbour_debug_on(int what) {
+    switch (what) {
+    case SEAM_NB_OBJECTS: return sNbObjects;
+    case SEAM_NB_NPCS: return sNbNpcs;
+    case SEAM_NB_AI: return sNbAi;
+    case SEAM_NB_GHOST: return sNbGhost;
+    case SEAM_NB_TINT: return sNbTint;
+    case SEAM_NB_LOG: return sNbLog;
+    }
+    return 0;
 }
 
 /* seam-info: what the played room's seams are doing now */

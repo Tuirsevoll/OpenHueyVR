@@ -94,4 +94,44 @@ void roomseamless_info(char *buf, size_t n);
  * to hide what is beyond the doorway). Seamless mode does not draw them; room.c asks for every
  * solid room draw. Original mode always answers 0. */
 int roomseamless_hide_draw(const Room *r, const MeshDraw *d);
+
+/* ---- the room's state, kept across a seamless handover (N1..N3) ---- */
+
+/* Store what a room was left as: its visibility groups (a broken vase's parts, the gate's own),
+ * its doors' swings and shown bits, and each placed object's shown flag, pose, animation frame,
+ * morph and the words its scripts wrote. Called as the played room is left and as a draw-only
+ * room is freed; no room script runs. */
+void roomseamless_room_state_save(const Room *r);
+/* Put that state back into a room just loaded as a neighbour (matched by object name). A room
+ * this session has not been in is left at its asset defaults, and the caller is told so in the
+ * log; facts are not guessed from the room script. */
+void roomseamless_room_state_restore(Room *r);
+/* The neighbour Room with this id, if it is loaded beside the played room; NULL otherwise. */
+Room *roomseamless_room(int id);
+/* 1 if `id` is one of the rooms drawn beside the played room now. */
+int roomseamless_is_neighbour(int id);
+
+/* ---- followers and the live set (N4, N5) ---- */
+
+/* Mark the actor being run (`hactor_self`) as a follower of the handover now in progress: his
+ * path to the doorway is taken in the played room's nav before it is swapped, and after it he is
+ * moved along it and drawn beside the played room. Called by scripts/stalker/travel.fs and
+ * scripts/hewie.fs from their leaving-room handlers while `seam-handover?` is true. 1 if marked. */
+int roomseamless_follow_mark(void);
+/* 1 while actor `id` is a follower: its scripts' tick must not run its own frame (the seam code
+ * moves it). `seam-follower?` asks for the actor being run. */
+int roomseamless_following(int id);
+/* 1 while the handover is in progress (a script's leaving-room runs inside it): the scripts use
+ * it to tell a seamless crossing from an ordinary room change. */
+int roomseamless_handover(void);
+/* The room an actor's body is in, for the live set's draw and tick: -1 if that room is neither
+ * the played one nor a drawn neighbour. */
+int roomseamless_live_room(int room);
+/* The debug words: SEAM_NB_*. */
+enum { SEAM_NB_OBJECTS, SEAM_NB_NPCS, SEAM_NB_AI, SEAM_NB_GHOST, SEAM_NB_TINT, SEAM_NB_LOG };
+void roomseamless_neighbour_debug(int what, int on);
+int roomseamless_neighbour_debug_on(int what);
+/* the neighbour pass's time for this eye (main.c, around portal_room) and one AI tick's */
+void roomseamless_note_draw(double ms);
+void roomseamless_note_ai(double ms);
 #endif
