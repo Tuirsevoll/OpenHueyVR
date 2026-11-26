@@ -538,12 +538,20 @@ static void sprite_of(Sprite *r, Vec3 at, float size, int cr, int cg, int cb, fl
 }
 
 void things_draw(int room, const Mat4 *view_proj) {
+    things_draw_room(room, view_proj, 1);
+}
+
+void things_draw_room(int room, const Mat4 *view_proj, int sprites) {
     Sprite *ball, *powder;
     int i, nb = 0, np = 0;
 
     sprite_batches();
     ball = sBall >= 0 ? sprites_records(sBall, THINGS_MAX) : NULL;
     powder = sPowder >= 0 ? sprites_records(sPowder, THINGS_MAX) : NULL;
+    if (!sprites) {
+        ball = NULL;
+        powder = NULL;
+    }
     for (i = 0; i < THINGS_MAX; i++) {
         Thing *t = &sThings[i];
         float turn;

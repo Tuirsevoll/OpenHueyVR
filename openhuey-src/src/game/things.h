@@ -54,6 +54,10 @@ int things_events(int i);
 void things_step(int room, int running);
 /* drawn: those in `room` (the models; the sprites as they're written) */
 void things_draw(int room, const Mat4 *view_proj);
+/* the same for a room drawn beside the played one: `sprites` 0 skips the kinds that are drawn
+ * from the sprite batches (the batch is the played room's and is not clipped to a doorway);
+ * the models are drawn at once, with the given view. */
+void things_draw_room(int room, const Mat4 *view_proj, int sprites);
 /* GAME_FIX.GFM model (1 the magnesias, 2 the doll, 3 the stone) at `world`. 1 when it drew. */
 int things_model_draw(int model, int palette, const Mat4 *world, const Mat4 *view_proj);
 /* one more powder sprite (kinds 1 / 4 / 6) after things_draw has filled that batch. */

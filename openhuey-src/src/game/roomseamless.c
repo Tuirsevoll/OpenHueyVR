@@ -6,6 +6,7 @@
 #include "exits.h"
 #include "areas.h"
 #include "camdirector.h"
+#include "loot.h"
 #include "../core/files.h"
 #include "../hactor/hactor.h"
 #include "../platform/vr.h"
@@ -115,6 +116,7 @@ static int sNbObjects = 1, sNbNpcs = 1, sNbAi = 1, sNbGhost, sNbTint, sNbLog = 1
 static int sNbStats = -1;
 static double sNbDrawMs, sNbDrawWorst, sNbAiMs, sNbAiWorst;
 static long sNbStatsAt;
+static void nb_stats(Engine *e);
 
 /* ---- the room state a seamless handover keeps (N1..N3) ---- */
 /* The played room's scripts show, hide, pose and break its placed objects and step its doors.
@@ -747,6 +749,7 @@ static void neighbours_update(Engine *e) {
         ok = room_load_view(&sNb[slot], other);
         if (ok) {
             room_look_parse(&sNb[slot], &sNbLook[slot]);
+            loot_spawn_room(other, &sNb[slot]);   /* (its sparkles, from the catalog and the facts) */
         }
         slog("seamless: neighbour ST_%03X %s in %.1f ms (beside ST_%03X)\n", other, ok ? "ready" : "FAILED",
              (double)(SDL_GetPerformanceCounter() - t0) * 1000.0 / (double)SDL_GetPerformanceFrequency(),
@@ -1297,6 +1300,7 @@ void roomseamless_tick(struct Engine *ee) {
             }
         }
     }
+    nb_stats(e);
     if (sActN == 0) {
         return;
     }
@@ -1554,6 +1558,62 @@ void roomseamless_outline(struct Engine *ee, const Mat4 *vp) {
         a[3] = a[2];
         render_debug_quad(vp, a, 0xFFFF00C0u);
     }
+}
+
+/* the neighbour pass's time (main.c, around portal_room) and one live-set AI tick */
+void roomseamless_note_draw(double ms) {
+    if (ms < 0.0) {
+        ms = 0.0;
+    }
+    sNbDrawMs += ms;
+    if (ms > sNbDrawWorst) {
+        sNbDrawWorst = ms;
+    }
+}
+
+void roomseamless_note_ai(double ms) {
+    if (ms < 0.0) {
+        ms = 0.0;
+    }
+    sNbAiMs += ms;
+    if (ms > sNbAiWorst) {
+        sNbAiWorst = ms;
+    }
+}
+
+/* HGA_NEIGHBOUR_STATS=1: the neighbour pass's time and the live set's counts, every 5 s */
+static void nb_stats(Engine *e) {
+    int i, loaded = 0, placed = 0, doors = 0;
+
+    if (sNbStats < 0) {
+        sNbStats = getenv("HGA_NEIGHBOUR_STATS") != NULL;
+    }
+    if (!sNbStats) {
+        return;
+    }
+    if (sNbStatsAt == 0) {
+        sNbStatsAt = e->ticks;
+        return;
+    }
+    if (e->ticks - sNbStatsAt < 150) {
+        return;
+    }
+    for (i = 0; i < SEAM_ACT_MAX; i++) {
+        if (sNb[i].id >= 0) {
+            loaded++;
+            placed += sNb[i].placed.n;
+            doors += sNb[i].doors[0].present + sNb[i].doors[1].present + sNb[i].doors[2].present +
+                     sNb[i].doors[3].present + sNb[i].doors[4].present + sNb[i].doors[5].present +
+                     sNb[i].doors[6].present + sNb[i].doors[7].present;
+        }
+    }
+    fprintf(stderr, "neighbour stats: tick %ld rooms %d (placed %d, doors %d), draw %.3f ms/eye (worst %.3f), "
+                    "ai %.3f ms (worst %.3f), objects %d npcs %d ai %d ghost %d\n",
+            (long)e->ticks, loaded, placed, doors, sNbDrawMs / (double)(150 * 2), sNbDrawWorst, sNbAiMs / 150.0,
+            sNbAiWorst, sNbObjects, sNbNpcs, sNbAi, sNbGhost);
+    sNbDrawMs = sNbDrawWorst = 0.0;
+    sNbAiMs = sNbAiWorst = 0.0;
+    sNbStatsAt = e->ticks;
 }
 
 /* a game tick's time (main.c): with seam-log on, the slow ones are named - a crossing's hitch is one of them */

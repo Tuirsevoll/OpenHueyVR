@@ -11,6 +11,7 @@
 #include "progress.h"
 #include "props.h"
 #include "room.h"
+#include "roomseamless.h"
 #include "sprites.h"
 #include "things.h"
 #include "vrhands.h"
@@ -78,6 +79,7 @@ typedef struct PropFrame {
 
 typedef struct LootProp {
     int used, style, item, fact, fx, mode, mesh, group, placed;
+    int room;   /* the room its home / pos are in (a seamless neighbour's props stay there) */
     void *xt;
     Vec3 home, pos;
     Vec3 right, up, fwd;
@@ -1689,7 +1691,7 @@ static LootProp *prop_near(float x, float y, float z, float r) {
 
     for (i = 0; i < LOOT_N; i++) {
         float d;
-        if (!sProp[i].used) {
+        if (!sProp[i].used || sProp[i].room != gEngine.room.id) {
             continue;
         }
         d = dist2(sProp[i].home, vec3(x, y, z));
@@ -1718,6 +1720,7 @@ static LootProp *fresh(void) {
             sProp[i].item = -1;
             sProp[i].mode = -1;
             sProp[i].placed = -1;
+            sProp[i].room = gEngine.room.id;
             return &sProp[i];
         }
     }
@@ -1834,7 +1837,7 @@ void loot_sparkle(int fx, float x, float y, float z) {
     if (c != NULL && c->item >= 0) {
         int i;
         for (i = 0; i < LOOT_N; i++) {
-            if (sProp[i].used && sProp[i].item == c->item && !sProp[i].holders) {
+            if (sProp[i].used && sProp[i].item == c->item && !sProp[i].holders && sProp[i].room == gEngine.room.id) {
                 sProp[i].home = sProp[i].pos = vec3(x, y, z);
                 sProp[i].fx = fx >= 0 ? fx : sProp[i].fx;
                 item_model_preload(sProp[i].item);
@@ -1867,7 +1870,7 @@ void loot_at(int item, float x, float y, float z) {
     {
         int i;
         for (i = 0; i < LOOT_N; i++) {
-            if (sProp[i].used && sProp[i].item == item) {
+            if (sProp[i].used && sProp[i].item == item && sProp[i].room == gEngine.room.id) {
                 p = &sProp[i];
                 break;
             }
@@ -1905,7 +1908,7 @@ void loot_move(int item, float x, float y, float z) {
     int i;
 
     for (i = 0; i < LOOT_N; i++) {
-        if (sProp[i].used && sProp[i].item == item && !sProp[i].holders) {
+        if (sProp[i].used && sProp[i].item == item && !sProp[i].holders && sProp[i].room == gEngine.room.id) {
             sProp[i].home = sProp[i].pos = vec3(x, y, z);
         }
     }
@@ -1922,7 +1925,8 @@ void loot_part(int item, int fact, int fx, int part) {
     ensure_catalog();
     ensure_key();
     for (i = 0; i < LOOT_N; i++) {
-        if (sProp[i].used && sProp[i].style == ST_PART && sProp[i].group == g) {
+        if (sProp[i].used && sProp[i].style == ST_PART && sProp[i].group == g &&
+            sProp[i].room == gEngine.room.id) {
             return;
         }
     }
@@ -1979,7 +1983,8 @@ void loot_doll(int item, int fact, int fx) {
     }
     idx = (int)(p - gEngine.room.placed.p);
     for (i = 0; i < LOOT_N; i++) {
-        if (sProp[i].used && sProp[i].style == ST_PLACED && sProp[i].placed == idx) {
+        if (sProp[i].used && sProp[i].style == ST_PLACED && sProp[i].placed == idx &&
+            sProp[i].room == gEngine.room.id) {
             sProp[i].item = item;
             sProp[i].fact = fact;
             sProp[i].fx = fx;
@@ -2004,7 +2009,7 @@ void loot_script(void *xt) {
     int i;
 
     for (i = LOOT_N - 1; i >= 0; i--) {
-        if (sProp[i].used && sProp[i].xt == NULL) {
+        if (sProp[i].used && sProp[i].xt == NULL && sProp[i].room == gEngine.room.id) {
             sProp[i].xt = xt;
             sProp[i].mode = MODE_XT;
             return;
@@ -2024,7 +2029,7 @@ void loot_offer(Forth *f, void *xt) {
     at = fiona_at();
     for (i = 0; i < LOOT_N; i++) {
         float d;
-        if (!sProp[i].used || sProp[i].pending) {
+        if (!sProp[i].used || sProp[i].pending || sProp[i].room != gEngine.room.id) {
             continue;
         }
         /* shelf and table sparkles sit well above her feet */
@@ -2181,7 +2186,7 @@ void loot_got(int item) {
     }
     for (i = 0; i < LOOT_N; i++) {
         float d, h;
-        if (!sProp[i].used) {
+        if (!sProp[i].used || sProp[i].room != gEngine.room.id) {
             continue;
         }
         if (sProp[i].pending && (sProp[i].item < 0 || sProp[i].item == item)) {
@@ -2216,7 +2221,7 @@ int loot_nearest(Vec3 hand, int skip, float *d2) {
         LootProp *p = &sProp[i];
         Vec3 at;
         float d;
-        if (!p->used || p->pending || i == skip) {
+        if (!p->used || p->pending || i == skip || p->room != gEngine.room.id) {
             continue;
         }
         if (p->style == ST_PLACED) {
@@ -2497,16 +2502,16 @@ static int group_center(int group, Vec3 *out) {
     return 1;
 }
 
-static int draw_room_group(int group, const Mat4 *hand, const Mat4 *vp) {
+static int draw_room_group(int group, const Mat4 *hand, const Mat4 *vp, const Room *room) {
     static MeshDraw draws[96];
     static const uint32_t all[8] = {~0u, ~0u, ~0u, ~0u, ~0u, ~0u, ~0u, ~0u};
     int k, nd = 0, n = 0;
     Vec3 c = vec3(0, 0, 0);
     float ext = 0, scale = 1.0f;
     Mat4 tr, sc, world, mvp;
-    Room *r = &gEngine.room;
+    Room *r = (Room *)room;
 
-    if (group <= 0 || r->gpu.vao == 0) {
+    if (group <= 0 || r == NULL || r->gpu.vao == 0) {
         return 0;
     }
     for (k = 0; k < r->mesh.nd && nd < 96; k++) {
@@ -2641,7 +2646,7 @@ int loot_item_rest_draw(int item, Vec3 at, const Mat4 *view_proj) {
     return item_rest_draw(&p, view_proj, 1);
 }
 
-static void draw_spawned(LootProp *p, const Mat4 *vp) {
+static void draw_spawned(LootProp *p, const Mat4 *vp, const Room *room) {
     int model, pal;
     Mat4 world = prop_world(p);
 
@@ -2658,7 +2663,7 @@ static void draw_spawned(LootProp *p, const Mat4 *vp) {
     if (gfm_of(p->item, &model, &pal) && things_model_draw(model, pal, &world, vp)) {
         return;
     }
-    if (p->mesh == MESH_PART && draw_room_group(p->group, &world, vp)) {
+    if (p->mesh == MESH_PART && draw_room_group(p->group, &world, vp, room)) {
         return;
     }
     if (p->mesh == MESH_POWDER || is_powder(p->item)) {
@@ -2689,8 +2694,8 @@ static void draw_spawned(LootProp *p, const Mat4 *vp) {
     draw_template(&sCard, vp, &world, p->item);
 }
 
-static void draw_placed_held(LootProp *p, const Mat4 *vp) {
-    Placed *pl;
+static void draw_placed_held(LootProp *p, const Mat4 *vp, const Room *room) {
+    const Placed *pl;
     Mat4 sc = mat4_identity(), world, mvp;
     static const uint32_t all[8] = {~0u, ~0u, ~0u, ~0u, ~0u, ~0u, ~0u, ~0u};
     int model, pal;
@@ -2698,7 +2703,7 @@ static void draw_placed_held(LootProp *p, const Mat4 *vp) {
     Vec3 u = p->held ? p->draw.up : p->up;
     Vec3 f = p->held ? p->draw.fwd : p->fwd;
 
-    if (p->placed < 0 || p->placed >= gEngine.room.placed.n) {
+    if (room == NULL || p->placed < 0 || p->placed >= room->placed.n) {
         return;
     }
     if (vec3_len(r) < 0.5f || vec3_len(u) < 0.5f || vec3_len(f) < 0.5f) {
@@ -2711,17 +2716,44 @@ static void draw_placed_held(LootProp *p, const Mat4 *vp) {
             return;
         }
     }
-    pl = &gEngine.room.placed.p[p->placed];
+    pl = &room->placed.p[p->placed];
     if (pl->mesh.nd > 0) {
         sc.m[0] = sc.m[5] = sc.m[10] = pl->scale;
         world = mat4_mul(prop_world(p), sc);
         mvp = mat4_mul(*vp, world);
-        render_mesh(&pl->gpu, &mvp, pl->mesh.d, pl->mesh.nd, gEngine.room.textures, gEngine.room.ntextures, all);
+        render_mesh(&pl->gpu, &mvp, pl->mesh.d, pl->mesh.nd, room->textures, room->ntextures, all);
         return;
     }
     world = prop_world(p);
     if (gfm_of(p->item, &model, &pal)) {
         things_model_draw(model, pal, &world, vp);
+    }
+}
+
+void loot_draw_room(const Room *room, const Mat4 *view_proj, int layer) {
+    int i;
+
+    if (room == NULL || layer != 1 || !vr_active()) {
+        return;
+    }
+    for (i = 0; i < LOOT_N; i++) {
+        LootProp *p = &sProp[i];
+        int show;
+
+        if (!p->used || p->room != room->id) {
+            continue;
+        }
+        if (p->style == ST_PLACED) {
+            if (p->holders || p->pending) {
+                draw_placed_held(p, view_proj, room);
+            }
+            continue;
+        }
+        show = p->style == ST_SPAWN || p->holders || p->pending;
+        if (!show) {
+            continue;
+        }
+        draw_spawned(p, view_proj, room);
     }
 }
 
@@ -2731,23 +2763,19 @@ void loot_draw(const Mat4 *view_proj, int layer) {
     if (layer != 1 || !vr_active()) {
         return;
     }
+    loot_draw_room(&gEngine.room, view_proj, layer);   /* (the played room's own) */
+    /* a prop held in a hand is drawn from the hand wherever its room was: it crossed with her */
     for (i = 0; i < LOOT_N; i++) {
         LootProp *p = &sProp[i];
-        int show;
-        if (!p->used) {
+
+        if (!p->used || !p->holders || p->room == gEngine.room.id) {
             continue;
         }
         if (p->style == ST_PLACED) {
-            if (p->holders || p->pending) {
-                draw_placed_held(p, view_proj);
-            }
-            continue;
+            draw_placed_held(p, view_proj, &gEngine.room);
+        } else {
+            draw_spawned(p, view_proj, &gEngine.room);
         }
-        show = p->style == ST_SPAWN || p->holders || p->pending;
-        if (!show) {
-            continue;
-        }
-        draw_spawned(p, view_proj);
     }
 }
 
@@ -2763,6 +2791,47 @@ static int group_on(int g) {
         return 0;
     }
     return (gEngine.room.groups[g >> 5] & (1u << (g & 31))) != 0;
+}
+
+/* A room drawn beside the played one: its loot / sparkles, from the catalog and the facts, since
+ * its own scripts do not run. An item whose fact is set (taken, used, saved as gone) is not put
+ * there; an item already in the room (the played room's own, or a previous look) is not doubled.
+ * Group parts (a key in a breakable vase) wait for the room's script on entry: without it there is
+ * no fact that says the group was broken open. */
+void loot_spawn_room(int room, const Room *r) {
+    int i;
+
+    if (!vr_active() || r == NULL || r->id != room) {
+        return;
+    }
+    ensure_catalog();
+    for (i = 0; i < sCatN; i++) {
+        Cat *c = &sCat[i];
+        LootProp *p;
+        int j;
+
+        if (c->room != room || !c->has || c->item < 0 || c->group > 0 || fact_on(c->fact)) {
+            continue;
+        }
+        for (j = 0; j < LOOT_N; j++) {
+            if (sProp[j].used && sProp[j].room == room && sProp[j].item == c->item) {
+                break;
+            }
+        }
+        if (j < LOOT_N) {
+            continue;
+        }
+        p = fresh();
+        if (p == NULL) {
+            return;
+        }
+        fill_from_cat(p, c, c->x, c->y, c->z);
+        p->room = room;
+        if (roomseamless_neighbour_debug_on(SEAM_NB_LOG)) {
+            fprintf(stderr, "neighbour: ST_%03X loot %d at %.1f %.1f %.1f (fact %d off)\n", room, c->item, c->x,
+                    c->y, c->z, c->fact);
+        }
+    }
 }
 
 void loot_maintain(void) {
@@ -2782,7 +2851,7 @@ void loot_maintain(void) {
             continue;
         }
         for (j = 0; j < LOOT_N; j++) {
-            if (!sProp[j].used) {
+            if (!sProp[j].used || sProp[j].room != room) {
                 continue;
             }
             if (sProp[j].group == c->group || (c->item >= 0 && sProp[j].item == c->item)) {

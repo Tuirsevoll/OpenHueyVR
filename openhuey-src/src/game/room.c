@@ -1329,7 +1329,7 @@ void room_draw_view(Room *r, const Mat4 *view_proj, int layer, int skip_door) {
     render_mesh_ps2_clip(1);
     draw_layer_runs(r, &r->gpu, view_proj, r->mesh.d, r->mesh.nd, layer);
     draw_layer_runs(r, &r->moving, view_proj, r->moving_d, r->nmoving, layer);
-    if (layer == 1) {
+    if (layer == 1 && roomseamless_neighbour_debug_on(SEAM_NB_OBJECTS)) {
         for (i = 0; i < ROOM_DOORS; i++) {
             if (i == skip_door) {
                 continue;
@@ -1344,7 +1344,9 @@ void room_draw_view(Room *r, const Mat4 *view_proj, int layer, int skip_door) {
     }
     /* (a neighbour too: its snapshot restored the objects' shown / posed state; a room just
      * left keeps its own, as its scripts left them) */
-    placed_draw(&r->placed, view_proj, r->textures, r->ntextures, layer);
+    if (roomseamless_neighbour_debug_on(SEAM_NB_OBJECTS)) {
+        placed_draw(&r->placed, view_proj, r->textures, r->ntextures, layer);
+    }
     render_mesh_ps2_clip(0);
 }
 

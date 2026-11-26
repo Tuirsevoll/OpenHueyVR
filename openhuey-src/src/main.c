@@ -369,15 +369,16 @@ static Vec3 light_root(const Actor *a) {
 }
 
 /* the lights for the next lit draws: the room's (or a stage's) three of `idx`, the camera's
- * scripted ones, its ambient; `root` where the PS2's lighting takes their directions from */
-static void lights_for(Engine *e, const int idx[3], Vec3 root) {
+ * scripted ones, its ambient; `root` where the PS2's lighting takes their directions from.
+ * `room` is the room they are taken from (the played room, or a neighbour drawn beside it) */
+static void lights_for_room(Engine *e, const Room *room, const int idx[3], Vec3 root) {
     DrawLight lights[3];
-    Vec3 ambient = e->nstage > 0 ? e->stage_ambient : e->room.ambient;
+    Vec3 ambient = e->nstage > 0 ? e->stage_ambient : room->ambient;
     int n = 0, k;
 
     for (k = 0; k < 3; k++) {
         if (idx[k] >= 0) {
-            const RoomLight *l = e->nstage > 0 ? &e->stage[idx[k]] : &e->room.lights[idx[k]];
+            const RoomLight *l = e->nstage > 0 ? &e->stage[idx[k]] : &room->lights[idx[k]];
 
             lights[n].pos = l->pos;
             lights[n].color = vec3_scale(l->color, l->intensity);
@@ -419,8 +420,12 @@ static void lights_for(Engine *e, const int idx[3], Vec3 root) {
     if (e->nstage > 0) {
         render_draw_lights(ambient, lights, n, root);
     } else {
-        render_draw_lights(ambient, lights, e->room.nlights > 0 || e->extra.on ? n : -1, root);
+        render_draw_lights(ambient, lights, room->nlights > 0 || e->extra.on ? n : -1, root);
     }
+}
+
+static void lights_for(Engine *e, const int idx[3], Vec3 root) {
+    lights_for_room(e, &e->room, idx, root);
 }
 
 static void use_lights(Engine *e, const Actor *a) {
@@ -594,9 +599,10 @@ float doorway_faded(const Engine *e, const Actor *a) {
 }
 
 static Actor *sFp;   /* her model, hidden while the headset is inside it */
-/* a mod's props in the room being played (or held in none): each lit by the room's lights about
- * its middle, as a character is */
-static void draw_props(Engine *e, const Mat4 *vp) {
+/* a mod's props in `room` (the played room, or a neighbour drawn beside it): each lit by that
+ * room's lights about its middle, as a character is. A held prop (`room` -1) stays in the
+ * played pass only. */
+static void draw_props_room(Engine *e, const Room *room, const Mat4 *vp) {
     static const uint32_t kAll[8] = {~0u, ~0u, ~0u, ~0u, ~0u, ~0u, ~0u, ~0u};
     int i;
 
@@ -606,7 +612,11 @@ static void draw_props(Engine *e, const Mat4 *vp) {
         Vec3 c;
         Mat4 mvp;
 
-        if (p == NULL || !p->shown || (p->room >= 0 && p->room != e->room.id)) {
+        if (p == NULL || !p->shown) {
+            continue;
+        }
+        /* a held prop (room -1) is drawn only in the room being played */
+        if (p->room < 0 ? room->id != e->room.id : p->room != room->id) {
             continue;
         }
         c = props_center(p);
@@ -615,12 +625,16 @@ static void draw_props(Engine *e, const Mat4 *vp) {
             idx[1] = e->nstage > 1 ? 1 : -1;
             idx[2] = e->nstage > 2 ? 2 : -1;
         } else {
-            room_lights_at(&e->room, c, idx);
+            room_lights_at(room, c, idx);
         }
-        lights_for(e, idx, c);
+        lights_for_room(e, room, idx, c);
         mvp = mat4_mul(*vp, props_matrix(p));
         render_mesh(&p->gpu, &mvp, p->d, p->nd, p->tex, p->ntex, kAll);
     }
+}
+
+static void draw_props(Engine *e, const Mat4 *vp) {
+    draw_props_room(e, &e->room, vp);
 }
 
 static void draw_actor(Engine *e, Actor *a, const Mat4 *vp) {
@@ -715,6 +729,7 @@ static int sNPortals;
 static void portal_room(const SeamPortal *p, const Mat4 *vp, int layer_a, int layer_b) {
     Mat4 nvp = mat4_mul(*vp, p->t_ba);
     int layers[2] = {layer_a, layer_b}, i;
+    Uint64 t0 = SDL_GetPerformanceCounter();
 
     if (p->tint) {
         render_mesh_tint(0.55f, 0.7f, 1.0f, 1.0f);   /* (seam-tint: what the portal shows is blue) */
@@ -727,10 +742,25 @@ static void portal_room(const SeamPortal *p, const Mat4 *vp, int layer_a, int la
         render_fog_after(fog_after(layers[i]));
         room_draw_view(p->room, &nvp, layers[i], p->skip_door);
     }
+    /* the neighbour's things, loot and mod props: drawn at once, with its own view, inside the
+     * doorway's clip. No second reflection or post pass, and no sprite batch of its own. */
+    if (layer_a == 1 && roomseamless_neighbour_debug_on(SEAM_NB_OBJECTS)) {
+        if (!engine_skip("things")) {
+            things_draw_room(p->room->id, &nvp, 0);
+        }
+        if (!engine_skip("loot")) {
+            loot_draw_room(p->room, &nvp, 1);
+        }
+        if (!engine_skip("props")) {
+            draw_props_room(&gEngine, p->room, &nvp);
+        }
+    }
     render_clip_plane(NULL);
     if (p->tint) {
         render_mesh_tint(1.0f, 1.0f, 1.0f, 1.0f);
     }
+    roomseamless_note_draw((double)(SDL_GetPerformanceCounter() - t0) * 1000.0 /
+                           (double)SDL_GetPerformanceFrequency());
 }
 
 static void draw_layer(Engine *e, const Mat4 *vp, const Mat4 *view, int layer) {

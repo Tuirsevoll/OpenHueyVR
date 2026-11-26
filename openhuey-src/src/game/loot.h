@@ -4,6 +4,7 @@
 #define LOOT_H
 
 #include "../core/mathx.h"
+#include "room.h"
 
 struct Forth;
 
@@ -46,6 +47,10 @@ int loot_item_prop_slot(int item, int side);
  * cheap once done. Called by a grab and by the equipped item's tick. */
 void loot_preload_held(int item, int side);
 
+/* a room drawn beside the played one: its loot / sparkles from the catalog and the facts (its
+ * room scripts do not run). Draw only: a fact already set puts no sparkle there. */
+void loot_spawn_room(int room, const Room *r);
+
 int loot_nearest(Vec3 hand, int skip, float *d2);
 /* a hand takes the prop at `index` (side 0 the left, 1 the right): 1 when it is held there, 0 when
  * there is no such prop. The room's pickup it was offered for (loot_offer's `xt`) runs when that
@@ -55,6 +60,10 @@ void loot_follow(int index, Vec3 at, Vec3 right, Vec3 up, Vec3 fwd);
 void loot_let_go(int index, int side);
 int loot_claims_placed(int placed_index);
 void loot_draw(const Mat4 *view_proj, int layer);
+/* a room drawn beside the played one: its loot / sparkles, with that room's own view-projection
+ * and textures. Draw only: no pickup can be offered or taken for it (loot_offer, loot_nearest
+ * and loot_got all stay in the played room). `room` must be the loaded Room of `room->id`. */
+void loot_draw_room(const Room *room, const Mat4 *view_proj, int layer);
 /* A thing a hand holds is drawn from that hand's own frame as each draw has it (the frame the arm
  * is posed from: vrhands_hand_frame), so it sits in the hand on every drawn frame and does not step
  * at the ticks (docs/subsystems/hands.md, "A held thing is drawn with the hand"). Asked by main.c's
