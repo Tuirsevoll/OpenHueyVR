@@ -121,6 +121,10 @@ int roomseamless_follow_mark(void);
 /* 1 while actor `id` is a follower: its scripts' tick must not run its own frame (the seam code
  * moves it). `seam-follower?` asks for the actor being run. */
 int roomseamless_following(int id);
+#define SEAM_FOLLOW_SLOTS 4
+/* follower slot `i` (0..3): the drawn Actor index it moves, and the room it is coming from; -1
+ * when the slot is free. main.c draws it in that room's portal pass. */
+int roomseamless_follower_actor(int i, int *room);
 /* 1 while the handover is in progress (a script's leaving-room runs inside it): the scripts use
  * it to tell a seamless crossing from an ordinary room change. */
 int roomseamless_handover(void);

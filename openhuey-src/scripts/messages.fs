@@ -48,6 +48,8 @@ message exit-prepare ( exit -- )              \ (the story) load the room behind
 message leaving-room ( room exit -- )        \ the played room is being left by this exit
 message arrived ( room exit -- )             \ the new room is in; arrivals come by this exit
 message entered-room ( room exit -- )        \ the room is in play
+message seam-through ( -- )                  \ (a follower) the crossing put him in the new room; his own frame resumes
+message seam-follow-lost ( -- )              \ (a follower) the crossing gave up; his own gone-from-view applies
 
 \ ---- camera (docs/subsystems/camera.md) ----
 message camera-cut ( -- )                    \ it cut to a new set

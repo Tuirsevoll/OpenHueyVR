@@ -117,6 +117,302 @@ static int sNbStats = -1;
 static double sNbDrawMs, sNbDrawWorst, sNbAiMs, sNbAiWorst;
 static long sNbStatsAt;
 static void nb_stats(Engine *e);
+static int seam_on(void);
+static void slog(const char *fmt, ...);
+static float turn_yaw(const Mat4 *m, float yaw);
+
+/* ---- the follower of a seamless handover (N4) ----
+ * An actor who was in the room she leaves (a stalker after her, Hewie following) walks to the
+ * doorway on that room's own nav, is drawn beside the played room through the doorway, and is put
+ * into the new room at the plane. His scripts' tick is held while he is a follower (his own door
+ * logic would take him off screen); the handover resumes them with `seam-through`. */
+#define FOLLOW_MAX 4
+#define FOLLOW_PATH_MAX 48
+typedef struct SeamFollower {
+    int used;
+    int actor;        /* the hactor id */
+    int model;        /* the drawn Actor, -1 if it could not be found */
+    int from, to;     /* the rooms */
+    int exit_from, exit_to;
+    Mat4 t_ab;        /* from -> to, the pair's matrix */
+    Vec3 path[FOLLOW_PATH_MAX];
+    int npath, wp;
+    Vec3 pos;         /* in `from`'s space (the body and the drawn actor both) */
+    int tri;
+    float yaw, speed;
+    long start;
+} SeamFollower;
+static SeamFollower sFollow[FOLLOW_MAX];
+static int sExitFrom = -1;
+
+/* the drawn Actor of a hactor (the model a character's scripts loaded), by its name's model */
+static Actor *actor_of_hactor(int id) {
+    static const struct {
+        const char *hactor, *prefix;
+    } kMap[] = {
+        {"hewie", "O_HEW"}, {"debilitas", "O_DB0"}, {"daniella", "O_DNL"}, {"riccardo", "O_RCG"},
+        {"tintstalker", "O_RCT"}, {"lorenzo", "O_LRO"}, {"lorenzo2", "O_LRY"},
+    };
+    const char *name = hactor_name(id);
+    size_t k;
+
+    if (name == NULL || name[0] == 0) {
+        return NULL;
+    }
+    for (k = 0; k < sizeof(kMap) / sizeof(kMap[0]); k++) {
+        if (strncmp(name, kMap[k].hactor, strlen(kMap[k].hactor)) == 0) {
+            int i;
+
+            for (i = 0; i < MAX_ACTORS; i++) {
+                if (gEngine.actors[i].used && strncmp(gEngine.actors[i].name, kMap[k].prefix, 5) == 0) {
+                    return &gEngine.actors[i];
+                }
+            }
+        }
+    }
+    return NULL;
+}
+
+static SeamFollower *follow_free(void) {
+    int i;
+
+    for (i = 0; i < FOLLOW_MAX; i++) {
+        if (!sFollow[i].used) {
+            return &sFollow[i];
+        }
+    }
+    return NULL;
+}
+
+static void follow_send(const SeamFollower *f, const char *kind_name) {
+    int kind = hactor_kind(kind_name);
+
+    if (kind >= 0) {
+        hactor_send(-1, f->actor, kind, NULL, 0);
+    }
+}
+
+static void follow_drop(SeamFollower *f, const char *why) {
+    if (f == NULL || !f->used) {
+        return;
+    }
+    slog("follower: %s dropped (%s)%s\n", hactor_name(f->actor), why,
+         sNbLog ? " - his own gone-from-view applies" : "");
+    if (strcmp(why, "timed out") == 0) {
+        follow_send(f, "seam-follow-lost");
+    }
+    f->used = 0;
+}
+
+int roomseamless_handover(void) {
+    return sPending;
+}
+
+int roomseamless_following(int id) {
+    int i;
+
+    for (i = 0; i < FOLLOW_MAX; i++) {
+        if (sFollow[i].used && sFollow[i].actor == id) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static ActiveSeam *act_for_exit(int exit);
+
+int roomseamless_follow_mark(void) {
+    Engine *e = &gEngine;
+    ActiveSeam *s;
+    HBody *b;
+    SeamFollower *f;
+    Actor *a;
+    Vec3 p, target, out;
+    int selftri, targettri;
+    int n, npoints;
+
+    if (!seam_on() || !sPending || !sNbNpcs || sExitFrom < 0) {
+        return 0;
+    }
+    s = act_for_exit(sExitFrom);
+    if (s == NULL || !s->t_ok) {
+        return 0;
+    }
+    b = hactor_body(hactor_self());
+    if (b == NULL || !b->has || b->room != sFrom) {
+        return 0;
+    }
+    if (roomseamless_following(hactor_self())) {
+        return 1;   /* (already marked: a second leaving-room in the same handover) */
+    }
+    f = follow_free();
+    if (f == NULL) {
+        return 0;
+    }
+    p = vec3(b->pos[0], b->pos[1], b->pos[2]);
+    selftri = b->tri;
+    if (selftri < 0) {
+        selftri = navmesh_find(&e->room.nav, p, 8.0f, NULL);
+    }
+    /* the doorway's own spot, 4 inside the old room, is the target: the floor there is certain */
+    targettri = exit_spot(&e->room, &e->world, sExitFrom, 0, &out);
+    target = out;
+    if (targettri < 0) {
+        target = vec3_sub(s->line.centre, vec3_scale(s->line.normal, 2.0f));
+        targettri = navmesh_find(&e->room.nav, target, 8.0f, NULL);
+    }
+    if (selftri < 0 || targettri < 0) {
+        return 0;
+    }
+    n = navmesh_path(&e->room.nav, selftri, p, targettri, target, f->path, FOLLOW_PATH_MAX - 1);
+    if (n <= 0) {
+        if (vec3_len(vec3_sub(p, target)) <= 2.0f) {
+            f->path[0] = target;
+            n = 1;
+        } else {
+            return 0;   /* (no path: today's gone-from-view) */
+        }
+    }
+    npoints = n;
+    /* a last step just beyond the line, so the crossing is made at the doorway, not 4 inside */
+    if (npoints < FOLLOW_PATH_MAX) {
+        f->path[npoints] = vec3_sub(s->line.centre, vec3_scale(s->line.normal, 0.5f));
+        if (navmesh_find(&e->room.nav, f->path[npoints], 8.0f, NULL) >= 0) {
+            npoints++;
+        }
+    }
+    memset(f, 0, sizeof(*f));
+    f->used = 1;
+    f->actor = hactor_self();
+    a = actor_of_hactor(f->actor);
+    f->model = a != NULL ? (int)(a - e->actors) : -1;
+    f->from = sFrom;
+    f->to = sTo;
+    f->exit_from = sExitFrom;
+    f->exit_to = sExitTo;
+    f->t_ab = s->t_ab;
+    f->npath = npoints;
+    f->wp = 0;
+    f->pos = p;
+    f->tri = selftri;
+    f->yaw = b->yaw;
+    f->speed = strncmp(hactor_name(f->actor), "hewie", 5) == 0 ? 2.2f : 1.7f;
+    f->start = e->ticks;
+    slog("follower: %s follows ST_%03X->ST_%03X by exit %d (%d points, %.1f a tick)%s\n",
+         hactor_name(f->actor), f->from, f->to, f->exit_from, f->npath, f->speed,
+         f->model < 0 ? ", no drawn model" : "");
+    return 1;
+}
+
+int roomseamless_follower_actor(int i, int *room) {
+    if (i < 0 || i >= FOLLOW_MAX || !sFollow[i].used) {
+        return -1;
+    }
+    if (room != NULL) {
+        *room = sFollow[i].from;
+    }
+    return sFollow[i].model;
+}
+
+/* one tick of the followers: along their stored path, across at the plane, then their own scripts */
+static void followers_tick(Engine *e) {
+    Uint64 t0 = SDL_GetPerformanceCounter();
+    int i;
+
+    for (i = 0; i < FOLLOW_MAX; i++) {
+        SeamFollower *f = &sFollow[i];
+        HBody *b;
+        Room *from_room;
+        Actor *a;
+        float move;
+
+        if (!f->used) {
+            continue;
+        }
+        if (e->ticks - f->start > 600) {   /* (20 s: never leave him stuck as one) */
+            follow_drop(f, "timed out");
+            continue;
+        }
+        b = hactor_body(f->actor);
+        if (b == NULL || !b->has) {
+            follow_drop(f, "no body");
+            continue;
+        }
+        if (b->room == e->room.id) {   /* (she came back before he arrived: his own AI resumes) */
+            slog("follower: %s is in the played room again; his own frame resumes\n", hactor_name(f->actor));
+            f->used = 0;
+            continue;
+        }
+        if (b->room != f->from) {
+            f->used = 0;
+            continue;
+        }
+        move = f->speed;
+        while (move > 0.0f && f->wp < f->npath) {
+            Vec3 t = f->path[f->wp];
+            float dx = t.x - f->pos.x, dz = t.z - f->pos.z;
+            float d = sqrtf(dx * dx + dz * dz);
+
+            if (d <= move) {
+                f->pos = t;
+                move -= d;
+                f->wp++;
+            } else {
+                f->pos.x += dx / d * move;
+                f->pos.z += dz / d * move;
+                move = 0.0f;
+            }
+            if (d > 0.001f) {
+                f->yaw = atan2f(dx, dz);
+            }
+        }
+        from_room = roomseamless_room(f->from);
+        f->tri = from_room != NULL ? navmesh_find(&from_room->nav, f->pos, 8.0f, NULL) : -1;
+        if (from_room != NULL && f->tri >= 0) {
+            f->pos.y = navmesh_height(&from_room->nav, f->tri, f->pos.x, f->pos.z);
+        }
+        b->pos[0] = f->pos.x;
+        b->pos[1] = f->pos.y;
+        b->pos[2] = f->pos.z;
+        b->yaw = f->yaw;
+        b->tri = f->tri;
+        a = f->model >= 0 ? &e->actors[f->model] : NULL;
+        if (a != NULL && a->used) {
+            a->pos = f->pos;
+            a->yaw = f->yaw;
+        }
+        if (f->wp >= f->npath) {
+            /* at the doorway: put him in the new room at the converted point, then his scripts */
+            Vec3 q = mat4_point(&f->t_ab, f->pos);
+            float yaw = turn_yaw(&f->t_ab, f->yaw);
+            Room *to_room = roomseamless_room(f->to);
+            int tri = to_room != NULL ? navmesh_find(&to_room->nav, q, 12.0f, NULL) : -1;
+
+            if (tri < 0) {
+                follow_drop(f, "no floor at the crossing");
+                continue;
+            }
+            q.y = navmesh_height(&to_room->nav, tri, q.x, q.z);
+            b->pos[0] = q.x;
+            b->pos[1] = q.y;
+            b->pos[2] = q.z;
+            b->yaw = yaw;
+            b->room = f->to;
+            b->tri = tri;
+            if (a != NULL && a->used) {
+                a->pos = q;
+                a->yaw = yaw;
+            }
+            slog("follower: %s through ST_%03X->ST_%03X at %.1f %.1f %.1f\n", hactor_name(f->actor), f->from,
+                 f->to, q.x, q.y, q.z);
+            follow_send(f, "seam-through");
+            f->used = 0;
+        }
+    }
+    roomseamless_note_ai((double)(SDL_GetPerformanceCounter() - t0) * 1000.0 /
+                         (double)SDL_GetPerformanceFrequency());
+}
+
 
 /* ---- the room state a seamless handover keeps (N1..N3) ---- */
 /* The played room's scripts show, hide, pose and break its placed objects and step its doors.
@@ -788,6 +1084,10 @@ void roomseamless_reset(void) {
     }
     sInit = 1;
     sPending = 0;
+    sExitFrom = -1;
+    for (i = 0; i < FOLLOW_MAX; i++) {
+        sFollow[i].used = 0;
+    }
     sArrivalTaken = sHewieTaken = 0;
     sCooldownUntil = 0;
     sLoadTimed = 0;
@@ -971,6 +1271,7 @@ int roomseamless_go(int exit) {
     sFrom = e->room.id;
     sTo = s->other;
     sExitTo = s->other_exit;
+    sExitFrom = exit;
     {
         int to_exit = -1;
         int next = world_exit_leads(&e->world, e->room.id, exit, &to_exit);
@@ -1281,6 +1582,7 @@ void roomseamless_tick(struct Engine *ee) {
                 engine_vr_reanchor(e);   /* (the hands and body pose from her new eyes this frame) */
             }
             sPending = 0;   /* (her arrival is in; the neighbours below follow the new room) */
+            sExitFrom = -1;
             sNbNextLoad = e->ticks + SEAMLESS_LOAD_AFTER;
             sTrace = sDbgLog ? 60 : 0;
         } else if (e->ticks - sStartTick > SEAMLESS_TIMEOUT) {
@@ -1301,6 +1603,7 @@ void roomseamless_tick(struct Engine *ee) {
             }
         }
     }
+    followers_tick(e);
     nb_stats(e);
     if (sActN == 0) {
         return;

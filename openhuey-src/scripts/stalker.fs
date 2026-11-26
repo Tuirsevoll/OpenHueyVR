@@ -420,11 +420,19 @@ behaviour stalking
   on noclip ( on -- )  dup 0<> noclipped !  if  0  else  my-floor @  then  body-mask! ;   \ (the story's 0x20: through blocked floor - at doors)
   on drawn-to ( tri i away? -- )  in-game @ if  doll-check  else  drop 2drop  then ;
   on stalker-hunt ( -- )  in-game @ if  heading-for-her mode!  away? 0= if  search-again  then  then ;
-  on entered-room ( room exit -- )  0 still-held !  0 exit-marked !  her-came !  room-changed  in-game @ if  pose  then ;
+  on entered-room ( room exit -- )  0 still-held !  0 exit-marked !  her-came !  seam-follower? if  nip exit  then  room-changed  in-game @ if  pose  then ;
+  on leaving-room ( room exit -- )  2drop
+      \ (N4: a seamless crossing - a stalker after her walks through it, drawn in the old room)
+      seam-handover? if
+          my-mode @ after-her =  my-mode @ heading-for-her =  or if  seam-follow-start drop  then
+      then ;
+  on seam-through ( -- )  settle  in-game @ if  come-into-play  then ;
+  on seam-follow-lost ( -- )  gone-from-view ;
   on exit-chosen ( exit -- )  her-came ! ;   \ (the walkway turned under her: she is on its other side)
   on characters-still ( on -- )  still-held ! ;
   on tick ( -- )   \ (a scene having him - Character_Disable - his frame waits: the scene moves his model;
       \ given back he is shown, as the cast was made active: Cutscene_ReleaseActors' +0x29)
+      seam-follower? if  exit  then
       my-model @ scene-has?  dup 0=  in-cast @ and if  0 hidden !  then  in-cast !
       in-game @ in-cast @ and if  tell-doing  loaded @ if  status  then  exit  then
       in-game @ still-held @ panic-starting state-flag? or and if  tell-doing  loaded @ if  status  then  exit  then   \ (held still: OpenHuey's; her panic's start)
@@ -502,7 +510,7 @@ end-behaviour
 : bodied ( floor -- ) ( F: width height -- )
     body-size  dup my-floor !  body-mask!  body-off  0 in-game !
     self subscribe tick  self subscribe entered-room  self subscribe exit-chosen  self subscribe write-save  self subscribe fiona-plight  self subscribe panic  self subscribe frame-end
-    self subscribe characters-still ;
+    self subscribe characters-still  self subscribe leaving-room ;
 
 \ ---- Debilitas (debilitas.c Debilitas_Setup, DebilitasModel): 70 health (hard: 110), 5 across,
 \ 20 tall; his model O_DB0/DB0_000, its motion table, his sounds (bank 7); his own room (his

@@ -653,6 +653,21 @@ static void draw_actor(Engine *e, Actor *a, const Mat4 *vp) {
     a->alpha = alpha;
 }
 
+/* a follower drawn in its own room (the old room, beside the played one): its lights from that
+ * room, no doorway fade (the portal's clip is what hides it), and no reflection pass */
+static void draw_actor_in_room(Engine *e, Actor *a, const Room *room, const Mat4 *vp) {
+    int idx[3] = {-1, -1, -1};
+    Vec3 c;
+
+    if (a == NULL || !a->used || !actor_shown(a)) {
+        return;
+    }
+    c = actor_center(a);
+    room_lights_at(room, c, idx);
+    lights_for_room(e, room, idx, light_root(a));
+    actor_draw(a, vp);
+}
+
 /* the original's renderer layers: drawn in order (Renderer_AddPacket's 53) */
 #define LAST_LAYER 53
 static int actor_layer(const Actor *a) {
@@ -753,6 +768,19 @@ static void portal_room(const SeamPortal *p, const Mat4 *vp, int layer_a, int la
         }
         if (!engine_skip("props")) {
             draw_props_room(&gEngine, p->room, &nvp);
+        }
+    }
+    /* the follower of the crossing: still in the room she left, drawn in its pass */
+    if (layer_a == 1 && roomseamless_neighbour_debug_on(SEAM_NB_NPCS)) {
+        int k;
+
+        for (k = 0; k < SEAM_FOLLOW_SLOTS; k++) {
+            int from = -1;
+            int model = roomseamless_follower_actor(k, &from);
+
+            if (model >= 0 && model < MAX_ACTORS && from == p->room->id) {
+                draw_actor_in_room(&gEngine, &gEngine.actors[model], p->room, &nvp);
+            }
         }
     }
     render_clip_plane(NULL);
