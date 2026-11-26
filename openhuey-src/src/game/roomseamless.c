@@ -1548,7 +1548,7 @@ void roomseamless_room_state_restore(Room *r) {
         /* A room this session has not been in: leave the asset defaults. The one known story
          * position is the courtyard gate cage ("ori"): if the gate is open from the played side,
          * it is drawn raised, not shut in the opening. No room script runs. */
-        if (base_of(r->id) == 2) {
+        if (base_of(r->id) == 2 && base_of(gEngine.room.id) == 1) {
             Placed *cage = placed_named(&r->placed, "ori");
 
             if (cage != NULL) {
