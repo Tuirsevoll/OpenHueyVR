@@ -296,6 +296,12 @@ int roomseamless_live_hold(int id) {
     return id >= 0 && id < HACTOR_MAX && sLiveHold[id] != 0;
 }
 
+int roomseamless_in_neighbour(void) {
+    HBody *b = hactor_body(hactor_self());
+
+    return b != NULL && b->has && roomseamless_is_neighbour(b->room);
+}
+
 void roomseamless_live_done(void) {
     if (roomseamless_live_hold(hactor_self())) {
         slog("live: %s's crossing settled\n", hactor_name(hactor_self()));
@@ -2018,8 +2024,10 @@ void roomseamless_tick(struct Engine *ee) {
             }
         }
     }
-    live_tick(e);
-    followers_tick(e);
+    if (!e->paused && !e->still && !gCamDir.scene) {
+        live_tick(e);
+        followers_tick(e);
+    }
     /* a crossing's hold is one frame: released if its `seam-through` never arrived */
     for (i = 0; i < HACTOR_MAX; i++) {
         if (sLiveHold[i] && sLiveHoldAt[i] != 0 && e->ticks - sLiveHoldAt[i] > 5) {

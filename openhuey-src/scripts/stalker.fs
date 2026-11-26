@@ -395,7 +395,7 @@ behaviour stalking
       dup debilitas-of? 0= if  drop exit  then
       dup debilitas-dress  debilitas-setup ;
   on stalker-unload ( -- )  unload ;
-  on stalker-in ( room tri -- )  held-parts  come-in ;
+  on stalker-in ( room tri -- )  in-game @ seam-neighbour? and if  2drop exit  then  held-parts  come-in ;
   on on-triangle ( tri -- )  self body? if  room-id swap  self body-pos body-place  else  drop  then ;
   on place ( x y z yaw -- )   \ (put there, facing so: where a cutscene left him; a scene's figure where the story puts it)
       in-game @ figure? or 0= if  2drop 2drop exit  then
