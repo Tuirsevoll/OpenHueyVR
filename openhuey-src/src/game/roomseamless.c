@@ -1030,7 +1030,8 @@ int roomseamless_swap_in(Room *played, int id) {
     sNb[i] = tmp;
     sNb[i].view_placed = 1;
     sNbLook[i] = gRoomLook;   /* (the room just left, as it looks now: the new room's look replaces it) */
-    slog("seamless: ST_%03X swapped in as the played room; ST_%03X stays beside it as it was\n", id, sNb[i].id);
+    slog("seamless: ST_%03X swapped in as the played room; ST_%03X stays beside it as it was "
+         "(no placed/loot/vase reset)\n", id, sNb[i].id);
     return 1;
 }
 void roomseamless_load_begin(int id) {
