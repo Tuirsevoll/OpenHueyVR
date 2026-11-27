@@ -144,6 +144,12 @@ int roomseamless_actor_hidden(int model);
 void roomseamless_actor_hide(int id, int on);
 /* one frame's draw skip after live: JUMP / OUTSIDE; never moves the actor */
 int roomseamless_live_skip(int model);
+/* S1 - the figures a drawn neighbour has to draw: every drawn Actor whose owner is `room` and
+ * which its own room left shown (`actor_shown`). `models` gets the drawn-Actor indices, up to
+ * `max`; the count is the return. Nothing is moved, ticked or re-owned: the caller draws them
+ * with T(owner -> played) (I2). What the room has is said once a room in the console - a room
+ * never entered has no figure at all (its own room script spawns them, and none is run here). */
+int roomseamless_figures(int room, int *models, int max);
 /* L0 diagnostics: a named base-game path (gone-from-view, place-at-exit, fiona-left, ...) */
 void roomseamless_live_note(const char *what);
 /* L2: the loaded live rooms' nav/placed/doors/loot counts */

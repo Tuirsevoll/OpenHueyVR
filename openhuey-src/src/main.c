@@ -619,10 +619,12 @@ static void draw_reflections(Engine *e, const Mat4 *proj, const Mat4 *view, cons
  * of the middle, all at the area's outer edge (its depth along the exit's way through) */
 float doorway_faded(const Engine *e, const Actor *a) {
     int exit;
+    int owner;
 
     if (!a->doorway_fade || e->room.id < 0 || e->room.id >= WORLD_ROOMS) {
         return 0.0f;
     }
+    owner = roomseamless_actor_owner_room((int)(a - e->actors));
     for (exit = 0; exit < ROOM_EXITS; exit++) {
         int area = e->world.exits[e->room.id][exit].camera & 0xFFFF;
         Vec3 out, in, way, c0, c1, c2, edge, middle;
@@ -630,6 +632,12 @@ float doorway_faded(const Engine *e, const Actor *a) {
 
         if (area == 0xFFFF || !area_inside(&e->room, area, a->pos)) {
             continue;
+        }
+        /* S1: a figure of a drawn neighbour behind a seamless doorway is not faded - the opening's
+         * own clip is what hides it, and the fade would eat it just where it is looked at. Original
+         * mode and a loading door keep the fade as it was. */
+        if (roomseamless_room_neighbour(owner) && roomseamless_exit(exit)) {
+            return 0.0f;
         }
         if (exit_spot(&e->room, &e->world, exit, 0, &out) < 0 || exit_spot(&e->room, &e->world, exit, 1, &in) < 0 ||
             !area_corner(&e->room, area, 0, &c0) || !area_corner(&e->room, area, 1, &c1) ||
@@ -742,6 +750,22 @@ static void draw_actor_in_room(Engine *e, Actor *a, const Room *room, const Mat4
     }
 }
 
+/* A figure of a drawn neighbour (S1): drawn with the neighbour's view - T(owner -> played) is the
+ * portal's own `vp` - and the neighbour's lights. Its pose, visibility and alpha are the last ones
+ * its own room left it in: nothing ticks it and nothing moves it (I2), so there is no fade here and
+ * no forcing of visible or alpha (the opening's clip is what hides it at the doorway). */
+static void draw_actor_owned(Engine *e, Actor *a, const Room *room, const Mat4 *vp) {
+    int idx[3] = {-1, -1, -1};
+
+    if (a == NULL || !a->used) {
+        return;
+    }
+    room_lights_at(room, actor_center(a), idx);
+    lights_for_room(e, room, idx, light_root(a));
+    actor_prepare(a);   /* (its skin for that pose: the pose itself is untouched) */
+    actor_draw(a, vp);
+}
+
 /* the original's renderer layers: drawn in order (Renderer_AddPacket's 53) */
 #define LAST_LAYER 53
 static int actor_layer(const Actor *a) {
@@ -844,8 +868,18 @@ static void portal_room(const SeamPortal *p, const Mat4 *vp, int layer_a, int la
             draw_props_room(&gEngine, p->room, &nvp);
         }
     }
-    /* L1 base: no characters are drawn in a neighbour. The live-room layer will draw only
-     * owner-room actors once it exists (L5); N1–N3 objects stay below. */
+    /* the neighbour's figures (S1): every actor whose owner room is this one, drawn with the
+     * neighbour's view (T(owner -> played), `nvp`) inside the opening's clip - its own room's
+     * pose, visibility and alpha, no tick. One pass a portal (`layer_a` 1), whether the eye is on
+     * the played side (the window) or past the plane (the neighbour drawn whole). */
+    if (layer_a == 1 && roomseamless_neighbour_debug_on(SEAM_NB_NPCS)) {
+        int models[MAX_ACTORS];
+        int n = roomseamless_figures(p->room->id, models, MAX_ACTORS), k;
+
+        for (k = 0; k < n; k++) {
+            draw_actor_owned(&gEngine, &gEngine.actors[models[k]], p->room, &nvp);
+        }
+    }
     render_clip_plane(NULL);
     if (p->tint) {
         render_mesh_tint(1.0f, 1.0f, 1.0f, 1.0f);

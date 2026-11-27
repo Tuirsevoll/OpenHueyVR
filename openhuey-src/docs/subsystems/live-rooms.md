@@ -25,7 +25,7 @@ must not be swapped. `played-only` = no live-room copy is needed.
 |---|---|---|---|
 | `Room` (`id`, `pac`, `mesh`, `gpu`, `textures`, `nav`, `groups`, `doors`, `placed`, `lights`, `vases`, `moving*`) | `gEngine.room`, `room.h` | swapped | The whole struct is already copied by `roomseamless_swap_in`; a context pointer may replace the copy for speed. |
 | room look (`gRoomLook`, `sLookRaw[4]`, `sLookN[4]`) | `room.c` | swapped | `room_look_parse` already decodes a neighbour's look; `sLookRaw/sLookN` are still one global. |
-| neighbour rooms, frozen `Room` copies, saved placed/doors/groups/vases | `roomseamless.c` `sNb[]`, `sNbLook[]`, `sNbState[]` | swapped/live | N1–N3 object snapshots stay; the live layer must not re-use the Prompt 3 actor/follower fields. |
+| neighbour rooms, frozen `Room` copies, saved placed/doors/groups/vases | `roomseamless.c` `sNb[]`, `sNbLook[]`, `sNbState[]` | swapped/live | N1Ã¢â‚¬â€œN3 object snapshots stay; the live layer must not re-use the Prompt 3 actor/follower fields. |
 | active seam set and layout placement | `roomseamless.c` `sAct[]`, `sActN`, `sActRoom`, `sPair*` | played-only | Fiona's handover and the portal draw use these; live rooms read the same adjacency. |
 | loot: `sProp[]`, `sCat[]`, `sSpark[]`, `sQn`, `sArmed`, `sSettle`, parsed names/kinds/icons | `loot.c` | swapped | The parsed catalog (`sNames/sCat`) is global; the live props/sparkles and armed/settle state are per-room. |
 | vases: `sVase[]`, `sVaseN`, `sVaseScale`, `sVaseKnown[]` | `room.c` | swapped | Vase growth is room-local; `sVaseKnown` is a session cache. |
@@ -82,7 +82,7 @@ L4 may refine this list when the place instance can record deferred beats.
 
 - **L0**: `live-trace`, `HGA_LIVE_TRACE`, `ltrace`, `live:` action/jump lines, and this inventory.
 - **L1**: the Prompt 3 live/follower draw and script demotion are removed. Actors are drawn only
-  for their owner room == the played room; a neighbour's actors are not drawn. The base scripts
+  for their owner room == the played room (S1 adds the neighbours' figures below). The base scripts
   again run their ordinary off-screen behaviour. No ghost/fade.
 - **L2**: `room_load_live` (currently a full-load wrapper over `room_load_view`) loads mesh, nav,
   lights, doors and placed objects without touching the played look or the global loot/vase
@@ -91,11 +91,37 @@ L4 may refine this list when the place instance can record deferred beats.
 - **L3**: `live_ctx_enter`/`live_ctx_leave` swaps `gEngine.room` with a live room and writes its
   room-local changes back; `live-quiet?`, `played-room`, `live-room?`, `live-probe`; Forth body
   read words use a converted proxy while a context is active (writes still use the real body).
-  The probe on ST_011→ST_012 printed `room-id=ST_012`, Fiona `tri=397 pos=(56,0,-0.5)`, and exit
+  The probe on ST_011Ã¢â€ â€™ST_012 printed `room-id=ST_012`, Fiona `tri=397 pos=(56,0,-0.5)`, and exit
   0's spot, then restored ST_011.
+- **S1 - the neighbours' figures, drawn static**: every drawn Actor whose owner room is a live
+  neighbour is drawn inside that neighbour's portal pass with `T(owner -> played)` (the portal's
+  `nvp`), in both portal modes - the window at the opening and the neighbour drawn whole once the
+  eye is past the plane - and only there: the played room's loops still skip it
+  (`actor_drawn_in_neighbour`), so it is drawn once. Its pose, `visible` and `alpha` are the last
+  ones its own room left it in: nothing ticks it, re-owns it or moves it (I2 - the transform
+  draws it, the stored position is untouched), and there is no fade and no distance gate.
+  `roomseamless_figures()` picks them (owner room, `actor_shown`, not force-hidden, not
+  this frame's draw skip); `draw_actor_owned()` (main.c) lights it from its own room, prepares its
+  skin for the pose it is in and draws it. `doorway_faded()` returns 0 for such a figure behind a
+  seam's own doorway (the opening's clip is the hiding); Original mode and a loading door keep the
+  fade as it was. `neighbour-npcs` (0) turns the pass off, as it does for the objects.
+  What a neighbour has is said once a room in the console - `neighbour: ST_012 draws 1 figure(s)`
+  or `neighbour: ST_012 draws no figures: no actor has it as its owner - its room script has not
+  run` (and `has N figure(s) - its own room left them hidden` when the room's own script hid them).
+  That last line is S1's question answered: the neighbours are loaded with their objects but
+  no room script runs for them, and the figures (Daniella at the stove and the like) are spawned
+  and placed by their own room's script. In the kitchen's case the script *casts* her on entry
+  (actor 22, `s" daniella" actor-named`) but her body/place comes from her own scene
+  (`figure-at`, the Hewie-in-the-wire moment): with no body she has no owner room and nothing is
+  drawn. Nothing is run for a neighbour to make one.
 
 ## Still open
 
+- **S1's answer, for the decision**: a drawn neighbour has a figure only if its own room's script
+  placed one. The kitchen casts Daniella when it is entered, but her body comes from her scene's
+  `figure-at`; until that scene has run she has no owner room, so no neighbour draws her. Whether a
+  neighbour should run its own figure placement (and what that would cost) is the next part's
+  decision, not S1's: S1 draws what exists and says so.
 - L4 place instances per live room and the story-moment gate.
 - L5 partitioning the actor frame/message delivery by owner context.
 - L6 stalker/figure story-state guards.

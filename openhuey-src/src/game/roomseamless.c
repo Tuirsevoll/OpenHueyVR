@@ -330,6 +330,58 @@ void roomseamless_actor_hide(int id, int on) {
     }
 }
 
+/* ---- S1: the figures a drawn neighbour has to draw ----
+ * The neighbours are loaded with their objects but no room script runs for them (N1-N3, L2), and
+ * the figures a room has (Daniella at the stove and the like) are spawned by that room's own
+ * script. So a neighbour that was never entered has none of them: S1 draws what is there and says
+ * so once, rather than making a figure up. */
+static signed char sNbFigures[WORLD_ROOMS];   /* 0 not asked yet, 1 drawn, 2 hidden, -1 none */
+
+static void figures_note(int room, int owned, int drawn) {
+    if (room < 0 || room >= WORLD_ROOMS || sNbFigures[room] != 0) {
+        return;   /* (said once: the question is the room's first answer, not every frame's) */
+    }
+    if (drawn > 0) {
+        sNbFigures[room] = 1;
+        slog("neighbour: ST_%03X draws %d figure(s): its own room left them where they are "
+             "(static - no tick, no owner change, no move)\n", room, drawn);
+    } else if (owned > 0) {
+        sNbFigures[room] = 2;
+        slog("neighbour: ST_%03X has %d figure(s) - its own room left them hidden, so nothing is "
+             "drawn (S1 does not show what that room hid)\n", room, owned);
+    } else {
+        sNbFigures[room] = -1;
+        slog("neighbour: ST_%03X draws no figures: no actor has it as its owner - its room script "
+             "has not run (none is run for it here; S1 asks the question, it does not answer it by "
+             "force)\n", room);
+    }
+}
+
+int roomseamless_figures(int room, int *models, int max) {
+    int i, n = 0, owned = 0;
+
+    if (room < 0 || models == NULL || max <= 0) {
+        return 0;
+    }
+    for (i = 0; i < MAX_ACTORS; i++) {
+        const Actor *a = &gEngine.actors[i];
+
+        if (!a->used || roomseamless_actor_owner_room(i) != room) {
+            continue;
+        }
+        owned++;
+        if (roomseamless_actor_hidden(i) || roomseamless_live_skip(i) || !actor_shown(a)) {
+            continue;   /* (its own room left it hidden, or this frame's draw skips it) */
+        }
+        if (n < max) {
+            models[n] = i;
+        }
+        n++;
+    }
+    figures_note(room, owned, n);
+    return n < max ? n : max;
+}
+
 /* The interpolation/caches that hold a place in the room: after an owner change the model is at
  * the same place, but the transform that draws it changed, so all of them start afresh. Motion,
  * frame and the animation hold are deliberately untouched. */
