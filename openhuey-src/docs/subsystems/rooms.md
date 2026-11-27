@@ -153,22 +153,27 @@ grabbed, pulled, hidden in or picked up from the played room.
 The scripts mark a stalker after her, or a trailing Hewie, during `leaving-room`
 (`seam-handover?`, `seam-follow-start`). C takes his path on the old room's nav before the swap,
 moves his body and drawn Actor along it, draws him in the old room's portal pass with that room's
-lights, and puts him into the new room at the doorway plane, sending `seam-through`. His own tick
-is held while he is a follower (`seam-follower?`), and a 20 s / no-path drop returns him to the
-normal `gone-from-view`.
+lights, and converts him into the new room at the doorway plane with one exact matrix
+(`roomseamless_actor_convert`), sending `seam-through`. The conversion also cuts his leg, cloth and
+shadow caches; if the converted point has no floor he stays in the old room and retries at the
+plane - never a snap to an exit or the nearest triangle. His own tick is held while he is a
+follower (`seam-follower?`).
 
 A character whose body is in a drawn neighbour is drawn in that neighbour's pass even if the scripts
-hid it off screen. The live set is one neighbour: the one whose doorway she is nearest (`N = 1`).
-He can see her through the opening (two nav segments, his 60-degree cone, 150 units round the
-door) and hear her noise through it (`seam-hear?`); either starts the same follower crossing
-(`seam-live-come`), and a crossing hold keeps his tick still until `seam-through` has settled him
-(`seam-live?`, `seam-live-done`; a 5-tick safety release). Other drawn rooms show geometry and
-objects, but their characters wait.
+hid it off screen, and its own tick is held on its owner room (`seam-neighbour?`) so it cannot take
+the off-screen `gone-from-view` / blind-steering path. Every drawn neighbour runs: he can see her
+through the opening (two nav segments, his 60-degree cone, 150 units round the door) and hear her
+noise through it (`seam-hear?`); either starts the same follower crossing (`seam-live-come`), and a
+crossing hold keeps his tick still until `seam-through` has settled him (`seam-live?`,
+`seam-live-done`; a 5-tick safety release). There is no ghost path and no distance fade; if the
+budget is exceeded it is logged and the characters are still drawn and ticked.
 
 ### Debug words
 
-`neighbour-objects`, `neighbour-npcs`, `neighbour-ai`, `neighbour-ghost` (default off),
-`neighbour-tint`, `neighbour-log` (default off; `seam-log` traces the per-noise checks) and
+`neighbour-objects`, `neighbour-npcs`, `neighbour-ai`, `neighbour-ghost` (removed: the word logs
+that drawn neighbours are always fully drawn), `neighbour-tint`, `neighbour-log` (default off;
+`seam-log` traces the per-noise checks), `neighbour-trace` (`HGA_NEIGHBOUR_TRACE=1`: one `ntrace`
+line per actor for 30 ticks after a role change, plus `neighbour: JUMP` / `OUTSIDE`) and
 `neighbour-info` (the live set, the drawn rooms' counts, the last handover and sight/hearing).
 `HGA_NEIGHBOUR_STATS=1` prints the neighbour pass's ms/eye and the AI tick every 5 s.
 

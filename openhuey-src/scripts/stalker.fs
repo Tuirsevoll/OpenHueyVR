@@ -420,7 +420,12 @@ behaviour stalking
   on noclip ( on -- )  dup 0<> noclipped !  if  0  else  my-floor @  then  body-mask! ;   \ (the story's 0x20: through blocked floor - at doors)
   on drawn-to ( tri i away? -- )  in-game @ if  doll-check  else  drop 2drop  then ;
   on stalker-hunt ( -- )  in-game @ if  heading-for-her mode!  away? 0= if  search-again  then  then ;
-  on entered-room ( room exit -- )  0 still-held !  0 exit-marked !  her-came !  seam-follower? if  nip exit  then  room-changed  in-game @ if  pose  then ;
+  on entered-room ( room exit -- )  0 still-held !  0 exit-marked !  her-came !  seam-follower? if  nip exit  then
+      \ (a live owner room: keep his place, tri, mode and animation; only the draw transform changes)
+      in-game @ self body? and 0= if  drop exit  then
+      my-room room-id = if  self body? if  body-tri 0>= if  nip pose exit  then  then  then
+      my-room room-neighbour? if  nip pose exit  then
+      room-changed  in-game @ if  pose  then ;
   on leaving-room ( room exit -- )  2drop
       \ (N4: a seamless crossing - a stalker after her walks through it, drawn in the old room)
       seam-handover? if
@@ -437,7 +442,7 @@ behaviour stalking
   on characters-still ( on -- )  still-held ! ;
   on tick ( -- )   \ (a scene having him - Character_Disable - his frame waits: the scene moves his model;
       \ given back he is shown, as the cast was made active: Cutscene_ReleaseActors' +0x29)
-      seam-follower? seam-live? or if  exit  then
+      seam-follower? seam-live? or seam-neighbour? or if  exit  then
       my-model @ scene-has?  dup 0=  in-cast @ and if  0 hidden !  then  in-cast !
       in-game @ in-cast @ and if  tell-doing  loaded @ if  status  then  exit  then
       in-game @ still-held @ panic-starting state-flag? or and if  tell-doing  loaded @ if  status  then  exit  then   \ (held still: OpenHuey's; her panic's start)

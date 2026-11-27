@@ -126,13 +126,23 @@ static unsigned sSuppressedMask;   /* (the exits already logged for this room) *
 /* the debug words (seam-portal, seam-outline, seam-tint, seam-log) */
 static int sDbgPortal = 1, sDbgOutline, sDbgTint, sDbgLog;
 /* the neighbour's parts (N6): objects (placed, doors, loot, things, props, VR props), NPCs,
- * full AI, the ghost fallback, the blue tint and its log */
-static int sNbObjects = 1, sNbNpcs = 1, sNbAi = 1, sNbGhost, sNbTint, sNbLog;
+ * full AI (no ghost fallback), the blue tint and its log */
+static int sNbObjects = 1, sNbNpcs = 1, sNbAi = 1, sNbTint, sNbLog;
+static unsigned char sForceHide[MAX_ACTORS];   /* a slot handed to the played room: not drawn */
 static int sNbStats = -1;
 static double sNbDrawMs, sNbDrawWorst, sNbAiMs, sNbAiWorst;
 static int sNbDrawN, sNbAiN;
 static long sNbStatsAt;
 static char sLastHandover[160], sLastSight[160], sLastRefused[160];
+/* neighbour-trace: one line per actor for 30 ticks after a role change, plus jump/outside checks */
+static int sNbTrace = -1;
+static long sTraceUntil;
+static Vec3 sTraceLast[MAX_ACTORS];
+static int sTraceLastRoom[MAX_ACTORS];
+static char sTraceWhy[MAX_ACTORS][20];
+static void trace_tick(Engine *e);
+static void trace_note(int model, const char *why);
+static void actor_cut(Actor *a);
 static void nb_stats(Engine *e);
 static int seam_on(void);
 static void slog(const char *fmt, ...);
@@ -184,6 +194,46 @@ static unsigned char sLiveHold[HACTOR_MAX];
 static long sLiveHoldAt[HACTOR_MAX];
 static Actor *actor_of_hactor(int id);
 
+/* A room stops being drawn: hide its actors where they are (no move, no T-pose). The scripts'
+ * original off-screen path can take over from there. */
+static void hide_actors_in_room(int room, const char *why) {
+    int id;
+
+    for (id = 0; id < HACTOR_MAX; id++) {
+        HBody *b = hactor_body(id);
+        Actor *a;
+
+        if (b == NULL || !b->has || b->room != room) {
+            continue;
+        }
+        a = actor_of_hactor(id);
+        if (a != NULL && a->used) {
+            a->visible = 0;
+            trace_note((int)(a - gEngine.actors), "hidden");
+        }
+        slog("neighbour: %s hidden as ST_%03X stops being drawn (%s)\n", hactor_name(id), room, why);
+    }
+}
+
+/* the drawn caches of everyone whose owner room changes role (they stay where they are) */
+static void cut_actors_in_room(int room) {
+    int id;
+
+    for (id = 0; id < HACTOR_MAX; id++) {
+        HBody *b = hactor_body(id);
+        Actor *a;
+
+        if (b == NULL || !b->has || b->room != room) {
+            continue;
+        }
+        a = actor_of_hactor(id);
+        if (a != NULL && a->used) {
+            actor_cut(a);
+            trace_note((int)(a - gEngine.actors), "stayed");
+        }
+    }
+}
+
 static void live_hold_set(int actor, int on) {
     if (actor >= 0 && actor < HACTOR_MAX) {
         sLiveHold[actor] = (unsigned char)(on != 0);
@@ -200,23 +250,24 @@ int roomseamless_actor_model(int id) {
 }
 
 int roomseamless_live_room(int room) {
-    return room == gEngine.room.id || roomseamless_is_neighbour(room);
+    return room >= 0 && (room == gEngine.room.id || roomseamless_is_neighbour(room));
 }
 
-/* the drawn model's body is in a drawn neighbour: it must be prepared and drawn even though the
- * scripts hid it while it was off screen (the live set shows it) */
-int roomseamless_actor_room_of_model(int model) {
+int roomseamless_room_neighbour(int room) {
+    return room >= 0 && roomseamless_is_neighbour(room);
+}
+
+/* every drawn model's owner room (its body's room), once a tick: the play room's actor loop and
+ * the portal pass both ask, and the answer must agree */
+static int owner_room_of(int model) {
     static int room_of[MAX_ACTORS];
     static long at = -1;
     int id, i;
 
-    if (!seam_on()) {
-        return -1;   /* (Original: the draw pass is untouched) */
-    }
-    if (model < 0 || model >= MAX_ACTORS) {
+    if (!seam_on() || model < 0 || model >= MAX_ACTORS) {
         return -1;
     }
-    if (at != gEngine.ticks) {   /* (once a tick: the draw prep asks for every actor) */
+    if (at != gEngine.ticks) {
         at = gEngine.ticks;
         for (i = 0; i < MAX_ACTORS; i++) {
             room_of[i] = -1;
@@ -225,7 +276,7 @@ int roomseamless_actor_room_of_model(int model) {
             HBody *b = hactor_body(id);
             int m;
 
-            if (b == NULL || !b->has || !roomseamless_is_neighbour(b->room)) {
+            if (b == NULL || !b->has) {
                 continue;
             }
             m = roomseamless_actor_model(id);
@@ -235,6 +286,126 @@ int roomseamless_actor_room_of_model(int model) {
         }
     }
     return room_of[model];
+}
+
+int roomseamless_actor_owner_room(int model) {
+    return owner_room_of(model);
+}
+
+/* the drawn model's body is in a drawn neighbour: it must be prepared and drawn there, not in the
+ * played room's actor loop */
+int roomseamless_actor_room_of_model(int model) {
+    int r = owner_room_of(model);
+
+    if (model >= 0 && model < MAX_ACTORS && sForceHide[model]) {
+        return -1;   /* (a slot handed to the played room) */
+    }
+    return roomseamless_room_neighbour(r) ? r : -1;
+}
+
+int roomseamless_actor_hidden(int model) {
+    return model >= 0 && model < MAX_ACTORS && sForceHide[model] != 0;
+}
+
+/* a story slot figure is hidden (not moved, not T-posed) when its slot is given to the played room */
+void roomseamless_actor_hide(int id, int on) {
+    Actor *a = actor_of_hactor(id);
+    int model;
+
+    if (a == NULL || !a->used) {
+        return;
+    }
+    model = (int)(a - gEngine.actors);
+    if (model < 0 || model >= MAX_ACTORS) {
+        return;
+    }
+    sForceHide[model] = (unsigned char)(on != 0);
+    if (on) {
+        a->visible = 0;
+        trace_note(model, "hidden");
+    } else {
+        trace_note(model, "shown");
+    }
+}
+
+/* The interpolation/caches that hold a place in the room: after an owner change the model is at
+ * the same place, but the transform that draws it changed, so all of them start afresh. Motion,
+ * frame and the animation hold are deliberately untouched. */
+static void actor_cut(Actor *a) {
+    if (a == NULL) {
+        return;
+    }
+    a->shadow_room = 0;   /* (the contact shadow's shares are for the room before) */
+    if (a->hlegs.on) {
+        humanlegs_feet_up(&a->hlegs);
+    }
+    if (a->legs.on) {
+        doglegs_replace(&a->legs);
+    }
+    if (a->cloth != NULL) {
+        cloth_settle(a->cloth);
+    }
+}
+
+void roomseamless_actor_cut(int model) {
+    if (model < 0 || model >= MAX_ACTORS) {
+        return;
+    }
+    actor_cut(&gEngine.actors[model]);
+}
+
+/* One actor crosses from its owner room into `to_room`, with the exact T. Nothing is snapped: if
+ * there is no floor triangle at the converted point, nothing changes and the caller keeps it in
+ * its owner room (the follower retries at the plane). */
+int roomseamless_actor_convert(int id, const Mat4 *T, int to_room) {
+    Actor *a = actor_of_hactor(id);
+    HBody *b = hactor_body(id);
+    Room *to = roomseamless_room(to_room);
+    Vec3 p, head, point;
+    float y;
+    int tri;
+
+    if (b == NULL || !b->has || to == NULL || T == NULL) {
+        return 0;
+    }
+    p = mat4_point(T, vec3(b->pos[0], b->pos[1], b->pos[2]));
+    tri = nav_tri(&to->nav, p, 8.0f);
+    if (tri < 0) {
+        slog("neighbour: %s crosses ST_%03X->ST_%03X but has no floor at %.1f %.1f %.1f: stays\n",
+             hactor_name(id), b->room, to_room, p.x, p.y, p.z);
+        return 0;
+    }
+    p.y = navmesh_height(&to->nav, tri, p.x, p.z);
+    y = turn_yaw(T, b->yaw);
+    if (b->has_head) {
+        head = mat4_point(T, vec3(b->head[0], b->head[1], b->head[2]));
+    }
+    if (b->has_point) {
+        point = mat4_point(T, vec3(b->point[0], b->point[1], b->point[2]));
+    }
+    b->pos[0] = p.x;
+    b->pos[1] = p.y;
+    b->pos[2] = p.z;
+    b->yaw = y;
+    b->room = to_room;
+    b->tri = tri;
+    if (b->has_head) {
+        b->head[0] = head.x;
+        b->head[1] = head.y;
+        b->head[2] = head.z;
+    }
+    if (b->has_point) {
+        b->point[0] = point.x;
+        b->point[1] = point.y;
+        b->point[2] = point.z;
+    }
+    if (a != NULL) {
+        a->pos = p;
+        a->yaw = y;
+        actor_cut(a);
+        trace_note((int)(a - gEngine.actors), "converted");
+    }
+    return 1;
 }
 
 /* the drawn Actor of a hactor (the model a character's scripts loaded), by its name's model */
@@ -367,6 +538,7 @@ int roomseamless_follow_mark(void) {
     if (f == NULL) {
         return 0;
     }
+    memset(f, 0, sizeof(*f));   /* (before the path is planned: the slot may still hold an old one) */
     p = vec3(b->pos[0], b->pos[1], b->pos[2]);
     selftri = b->tri;
     if (selftri < 0) {
@@ -403,7 +575,6 @@ int roomseamless_follow_mark(void) {
             npoints++;
         }
     }
-    memset(f, 0, sizeof(*f));
     f->used = 1;
     f->actor = hactor_self();
     a = actor_of_hactor(f->actor);
@@ -451,7 +622,7 @@ int roomseamless_hear(int loud, int room, int door) {
         slog("live: hear check %s body ST_%03X, noise ST_%03X door %d loud %d, gate %d\n",
              hactor_name(hactor_self()), hb->room, room, door, loud, gateway_open(&e->room, door >= 0 ? door : 2));
     }
-    if (!sNbNpcs || !sNbAi || sNbGhost || hb == NULL || !hb->has || fb == NULL || !fb->has) {
+    if (!sNbNpcs || !sNbAi || hb == NULL || !hb->has || fb == NULL || !fb->has) {
         return 0;
     }
     if (!roomseamless_is_neighbour(hb->room) || room != e->room.id || loud <= 0) {
@@ -493,7 +664,7 @@ int roomseamless_live_come(void) {
     HBody *hb = hactor_body(hactor_self());
     int k;
 
-    if (!sNbNpcs || !sNbAi || sNbGhost || hb == NULL || !hb->has || !roomseamless_is_neighbour(hb->room)) {
+    if (!sNbNpcs || !sNbAi || hb == NULL || !hb->has || !roomseamless_is_neighbour(hb->room)) {
         return 0;
     }
     for (k = 0; k < sActN; k++) {
@@ -523,6 +694,7 @@ static int live_follow_start(int actor, const ActiveSeam *s, Room *nb) {
     if (b == NULL || !b->has || nb == NULL || (f = follow_free()) == NULL) {
         return 0;
     }
+    memset(f, 0, sizeof(*f));   /* (before the path is planned: the slot may still hold an old one) */
     p = vec3(b->pos[0], b->pos[1], b->pos[2]);
     selftri = b->tri >= 0 ? b->tri : nav_tri(&nb->nav, p, 8.0f);
     targettri = exit_spot(nb, &e->world, s->other_exit, 0, &out);
@@ -555,7 +727,6 @@ static int live_follow_start(int actor, const ActiveSeam *s, Room *nb) {
             npoints++;
         }
     }
-    memset(f, 0, sizeof(*f));
     f->used = 1;
     f->actor = actor;
     f->model = roomseamless_actor_model(actor);
@@ -626,47 +797,34 @@ static int live_can_see(Engine *e, const ActiveSeam *s, HBody *hb, Room *nb) {
 }
 
 
-/* one tick of the live set: a character drawn in a neighbour may notice her through the opening
- * and come through it (the N4 follower does the movement). `neighbour-ai` off or `neighbour-ghost`
- * on leaves them as a model + animation, with no senses. */
+/* one tick of the live set: any character drawn in a drawn neighbour may notice her through the
+ * opening and come through it (the N4 follower does the movement). Every drawn neighbour runs;
+ * `neighbour-ai` off leaves them as a model + animation, with no senses. There is no ghost path. */
 static void live_tick(Engine *e) {
-    int slot, id, live_slot = -1;
-    HBody *fb = hactor_body(gCamDir.player);
-    float best = 1.0e30f;
+    int slot, id;
 
-    if (!sNbNpcs || !sNbAi || sNbGhost) {
+    if (!sNbNpcs || !sNbAi) {
         return;
     }
-    /* N = 1: the neighbour whose doorway she is nearest is the live one; the others are drawn
-     * (their objects, and a look through their door) but their characters wait. */
     for (slot = 0; slot < SEAM_ACT_MAX; slot++) {
-        int k;
+        Room *nb = &sNb[slot];
+        int seam = -1, k;
 
-        if (sNb[slot].id < 0) {
+        if (nb->id < 0) {
             continue;
         }
         for (k = 0; k < sActN; k++) {
-            if (sAct[k].other == sNb[slot].id && fb != NULL && fb->has) {
-                Vec3 p = vec3(fb->pos[0], fb->pos[1], fb->pos[2]);
-                float d = vec3_len(vec3_sub(p, sAct[k].line.centre));
-
-                if (d < best && d <= 350.0f) {
-                    best = d;
-                    live_slot = slot;
-                }
+            if (sAct[k].other == nb->id) {
+                seam = k;
+                break;
             }
         }
-    }
-    if (live_slot < 0) {
-        return;
-    }
-    {
-        Room *nb = &sNb[live_slot];
-
+        if (seam < 0) {
+            continue;
+        }
         for (id = 0; id < HACTOR_MAX; id++) {
             HBody *hb = hactor_body(id);
             const char *name;
-            int k, seam = -1;
 
             if (hb == NULL || !hb->has || hb->room != nb->id || roomseamless_following(id) ||
                 (id < HACTOR_MAX && sLiveHold[id])) {
@@ -676,13 +834,7 @@ static void live_tick(Engine *e) {
             if (name == NULL || roomseamless_actor_model(id) < 0) {
                 continue;
             }
-            for (k = 0; k < sActN; k++) {
-                if (sAct[k].other == nb->id) {
-                    seam = k;
-                    break;
-                }
-            }
-            if (seam < 0 || !live_can_see(e, &sAct[seam], hb, nb)) {
+            if (!live_can_see(e, &sAct[seam], hb, nb)) {
                 continue;
             }
             slog("live: %s sees Fiona through ST_%03X exit %d -> ST_%03X\n", name, e->room.id,
@@ -779,50 +931,23 @@ static void followers_tick(Engine *e) {
             a->yaw = f->yaw;
         }
         if (f->wp >= f->npath) {
-            /* at the doorway: put him in the new room at the converted crossing point, then his scripts */
-            Vec3 q = f->cross_to;
-            float yaw = turn_yaw(&f->t_ab, f->yaw);
-            Room *to_room = roomseamless_room(f->to);
-            int tri = to_room != NULL ? nav_tri(&to_room->nav, q, 12.0f) : -1;
-
-            if (tri < 0 && to_room != NULL) {   /* (a void shell at a gate: the nearest floor within 20) */
-                float best = 20.0f * 20.0f;
-                int n;
-
-                for (n = 0; n < to_room->nav.ntris; n++) {
-                    Vec3 c = navmesh_center(&to_room->nav, n);
-                    float d2 = (c.x - q.x) * (c.x - q.x) + (c.z - q.z) * (c.z - q.z);
-
-                    if (d2 < best && fabsf(c.y - q.y) < 20.0f) {
-                        best = d2;
-                        tri = n;
-                        q = c;
-                    }
+            /* at the plane: one conversion with the exact T; if B has no floor there, stay in A
+             * (unchanged) and retry next tick, never snap to a doorway or nearest triangle */
+            if (!roomseamless_actor_convert(f->actor, &f->t_ab, f->to)) {
+                f->pos = f->cross_from;
+                b->pos[0] = f->pos.x;
+                b->pos[1] = f->pos.y;
+                b->pos[2] = f->pos.z;
+                if (a != NULL && a->used) {
+                    a->pos = f->pos;
                 }
-                if (tri >= 0) {
-                    slog("follower: %s's crossing point is off the floor; nearest is %.1f away\n",
-                         hactor_name(f->actor), sqrtf(best));
+                if (sDbgLog) {
+                    slog("follower: %s at the plane but ST_%03X has no floor; retrying\n", hactor_name(f->actor),
+                         f->to);
                 }
-            }
-            if (tri < 0) {
-                slog("follower: %s no floor at %.1f %.1f %.1f in ST_%03X (%d nav tris)\n", hactor_name(f->actor),
-                     q.x, q.y, q.z, to_room != NULL ? to_room->id : -1, to_room != NULL ? to_room->nav.ntris : 0);
-                follow_drop(f, "no floor at the crossing");
                 continue;
             }
-            q.y = navmesh_height(&to_room->nav, tri, q.x, q.z);
-            b->pos[0] = q.x;
-            b->pos[1] = q.y;
-            b->pos[2] = q.z;
-            b->yaw = yaw;
-            b->room = f->to;
-            b->tri = tri;
-            if (a != NULL && a->used) {
-                a->pos = q;
-                a->yaw = yaw;
-            }
-            slog("follower: %s through ST_%03X->ST_%03X at %.1f %.1f %.1f\n", hactor_name(f->actor), f->from,
-                 f->to, q.x, q.y, q.z);
+            slog("follower: %s through ST_%03X->ST_%03X at the plane\n", hactor_name(f->actor), f->from, f->to);
             follow_send(f, "seam-through");
             f->used = 0;
             live_hold_set(f->actor, 1);   /* (his tick waits a frame, until seam-through has settled him) */
@@ -1404,6 +1529,7 @@ static void nb_free_all(const char *why) {
     for (i = 0; i < SEAM_ACT_MAX; i++) {
         if (sNb[i].id >= 0) {
             slog("seamless: freed ST_%03X (drawing alone: %s)\n", sNb[i].id, why);
+            hide_actors_in_room(sNb[i].id, why);
             room_free_view(&sNb[i]);
         }
         sNb[i].id = -1;
@@ -1428,6 +1554,7 @@ static void neighbours_update(Engine *e) {
         }
         if (!needed) {
             slog("seamless: freed ST_%03X (drawing alone: no seam of ST_%03X leads there)\n", sNb[i].id, e->room.id);
+            hide_actors_in_room(sNb[i].id, "no seam leads there");
             room_free_view(&sNb[i]);
             sNb[i].id = -1;
         }
@@ -1507,6 +1634,8 @@ void roomseamless_reset(void) {
     sExitFrom = -1;
     memset(sLiveHold, 0, sizeof(sLiveHold));
     memset(sLiveHoldAt, 0, sizeof(sLiveHoldAt));
+    memset(sForceHide, 0, sizeof(sForceHide));
+    memset(sTraceLastRoom, 0xFF, sizeof(sTraceLastRoom));   /* (-1: a fresh first place) */
     for (i = 0; i < FOLLOW_MAX; i++) {
         sFollow[i].used = 0;
     }
@@ -1772,6 +1901,9 @@ int roomseamless_swap_in(Room *played, int id) {
     sNb[i] = tmp;
     sNb[i].view_placed = 1;
     sNbLook[i] = gRoomLook;   /* (the room just left, as it looks now: the new room's look replaces it) */
+    sTraceUntil = gEngine.ticks + 30;
+    cut_actors_in_room(id);
+    cut_actors_in_room(sNb[i].id);
     slog("seamless: ST_%03X swapped in as the played room; ST_%03X stays beside it as it was "
          "(no placed/loot/vase reset)\n", id, sNb[i].id);
     return 1;
@@ -1788,6 +1920,9 @@ void roomseamless_load_begin(int id) {
     if (!sPending || id != sTo || gEngine.room.id != sFrom) {
         return;
     }
+    sTraceUntil = gEngine.ticks + 30;
+    cut_actors_in_room(sFrom);
+    cut_actors_in_room(id);
     /* (her place the moment the room is swapped, not the one when the handover was asked for) */
     if (b != NULL && b->has && b->room == sFrom) {
         sFromPos = vec3(b->pos[0], b->pos[1], b->pos[2]);
@@ -1910,9 +2045,7 @@ int roomseamless_arrived(void) {
 
 int roomseamless_hewie_here(int id) {
     HBody *b;
-    Vec3 p, head, point;
-    float dx, dz, d, y, h;
-    int tri;
+    float dx, dz, d;
 
     if (!sPending || sHewieTaken) {
         return 0;
@@ -1927,41 +2060,15 @@ int roomseamless_hewie_here(int id) {
     if (d > SEAMLESS_HEWIE_NEAR) {
         return 0;
     }
-    p = mat4_point(&sTFromTo, vec3(b->pos[0], b->pos[1], b->pos[2]));
-    /* a seam whose rooms only touch at the doorway: behind her is not a place in the new room
-     * (its floor stops at the doorway), so he is not put there - he comes in by the doorway the
-     * way he does from further off */
-    tri = navmesh_find(&gEngine.room.nav, p, 8.0f, &h);
-    if (tri < 0) {
-        slog("seamless: Hewie (%.1f units from her) would be off the new room's floor: he comes in by himself\n", d);
-        return 0;
+    /* one conversion, the same one the follower uses; no floor at the exact converted point means
+     * he stays in A and comes through at the plane later */
+    if (roomseamless_actor_convert(id, &sTFromTo, gEngine.room.id)) {
+        sHewieTaken = 1;
+        slog("seamless: Hewie came too (%.1f units from her)\n", d);
+        return 1;
     }
-    y = turn_yaw(&sTFromTo, b->yaw);
-    if (b->has_head) {
-        head = mat4_point(&sTFromTo, vec3(b->head[0], b->head[1], b->head[2]));
-    }
-    if (b->has_point) {
-        point = mat4_point(&sTFromTo, vec3(b->point[0], b->point[1], b->point[2]));
-    }
-    b->pos[0] = p.x;
-    b->pos[1] = p.y;
-    b->pos[2] = p.z;
-    b->yaw = y;
-    b->room = gEngine.room.id;
-    b->tri = tri;
-    if (b->has_head) {
-        b->head[0] = head.x;
-        b->head[1] = head.y;
-        b->head[2] = head.z;
-    }
-    if (b->has_point) {
-        b->point[0] = point.x;
-        b->point[1] = point.y;
-        b->point[2] = point.z;
-    }
-    sHewieTaken = 1;
-    slog("seamless: Hewie came too (%.1f units from her)\n", d);
-    return 1;
+    slog("seamless: Hewie (%.1f units from her) has no floor at the converted point: he comes in by himself\n", d);
+    return 0;
 }
 
 /* ---- each tick ---- */
@@ -2056,6 +2163,7 @@ void roomseamless_tick(struct Engine *ee) {
         live_tick(e);
         followers_tick(e);
     }
+    trace_tick(e);
     /* a crossing's hold is one frame: released if its `seam-through` never arrived */
     for (i = 0; i < HACTOR_MAX; i++) {
         if (sLiveHold[i] && sLiveHoldAt[i] != 0 && e->ticks - sLiveHoldAt[i] > 5) {
@@ -2373,13 +2481,95 @@ static void nb_stats(Engine *e) {
         }
     }
     fprintf(stderr, "neighbour stats: tick %ld rooms %d (placed %d, doors %d), draw %.3f ms/eye (worst %.3f, %d), "
-                    "ai %.3f ms (worst %.3f, %d), objects %d npcs %d ai %d ghost %d\n",
+                    "ai %.3f ms (worst %.3f, %d), objects %d npcs %d ai %d\n",
             (long)e->ticks, loaded, placed, doors, sNbDrawN > 0 ? sNbDrawMs / (double)sNbDrawN : 0.0,
             sNbDrawWorst, sNbDrawN, sNbAiN > 0 ? sNbAiMs / (double)sNbAiN : 0.0, sNbAiWorst, sNbAiN, sNbObjects,
-            sNbNpcs, sNbAi, sNbGhost);
+            sNbNpcs, sNbAi);
     sNbDrawMs = sNbDrawWorst = sNbAiMs = sNbAiWorst = 0.0;
     sNbDrawN = sNbAiN = 0;
     sNbStatsAt = e->ticks;
+}
+
+/* ---- neighbour-trace (X0): what every actor is, where, and which transform draws it ---- */
+
+static int trace_enabled(void) {
+    if (sNbTrace < 0) {
+        sNbTrace = getenv("HGA_NEIGHBOUR_TRACE") != NULL;
+    }
+    return sNbTrace;
+}
+
+void roomseamless_trace(int on) {
+    sNbTrace = on != 0;
+    if (sNbTrace) {
+        sTraceUntil = gEngine.ticks + 30;
+    }
+}
+
+int roomseamless_trace_on(void) {
+    return trace_enabled();
+}
+
+static void trace_note(int model, const char *why) {
+    if (model >= 0 && model < MAX_ACTORS && why != NULL) {
+        snprintf(sTraceWhy[model], sizeof(sTraceWhy[model]), "%s", why);
+    }
+}
+
+static void trace_tick(Engine *e) {
+    int id;
+
+    if (!trace_enabled() || e->ticks > sTraceUntil) {
+        return;
+    }
+    for (id = 0; id < HACTOR_MAX; id++) {
+        HBody *b = hactor_body(id);
+        Actor *a = actor_of_hactor(id);
+        int model, owner;
+        char own[16], body[16];
+        const char *draw_t;
+        Room *owner_room;
+
+        if (a == NULL || !a->used) {
+            continue;
+        }
+        model = (int)(a - e->actors);
+        owner = b != NULL && b->has ? b->room : -1;
+        if (owner >= 0) {
+            snprintf(own, sizeof(own), "ST_%03X", owner);
+            snprintf(body, sizeof(body), "ST_%03X", owner);
+        } else {
+            snprintf(own, sizeof(own), "none");
+            snprintf(body, sizeof(body), "none");
+        }
+        owner_room = owner >= 0 ? roomseamless_room(owner) : NULL;
+        draw_t = owner < 0 ? "none" : owner == e->room.id ? "identity"
+                 : roomseamless_room_neighbour(owner) ? "T(owner->played)" : "none";
+        slog("ntrace t=%ld id=%d name=%s owner=%s body.room=%s tri=%d pos=(%.1f,%.1f,%.1f) yaw=%.3f "
+             "drawT=%s vis=%d alpha=%.2f motion=%d frame=%.1f why=%s\n",
+             (long)e->ticks, id, a->name, own, body, b != NULL ? b->tri : -1, a->pos.x, a->pos.y, a->pos.z,
+             a->yaw, draw_t, a->visible, a->alpha, a->motion, a->frame,
+             sTraceWhy[model][0] ? sTraceWhy[model] : "draw");
+        if (model >= 0 && model < MAX_ACTORS) {
+            if (sTraceLastRoom[model] == owner && owner >= 0) {
+                float d = vec3_len(vec3_sub(a->pos, sTraceLast[model]));
+                if (d > 20.0f) {
+                    slog("neighbour: JUMP id=%d %s owner=ST_%03X (%.1f,%.1f,%.1f) -> (%.1f,%.1f,%.1f) d=%.1f\n",
+                         id, a->name, owner, sTraceLast[model].x, sTraceLast[model].y, sTraceLast[model].z,
+                         a->pos.x, a->pos.y, a->pos.z, d);
+                }
+            }
+            sTraceLast[model] = a->pos;
+            sTraceLastRoom[model] = owner;
+            if (owner_room != NULL &&
+                (a->pos.x < owner_room->mesh.lo.x - 10.0f || a->pos.x > owner_room->mesh.hi.x + 10.0f ||
+                 a->pos.z < owner_room->mesh.lo.z - 10.0f || a->pos.z > owner_room->mesh.hi.z + 10.0f)) {
+                slog("neighbour: OUTSIDE id=%d %s owner=ST_%03X pos=(%.1f,%.1f,%.1f) mesh=(%.1f..%.1f, %.1f..%.1f)\n",
+                     id, a->name, owner, a->pos.x, a->pos.y, a->pos.z, owner_room->mesh.lo.x,
+                     owner_room->mesh.hi.x, owner_room->mesh.lo.z, owner_room->mesh.hi.z);
+            }
+        }
+    }
 }
 
 /* a game tick's time (main.c): with seam-log on, the slow ones are named - a crossing's hitch is one of them */
@@ -2403,7 +2593,9 @@ void roomseamless_neighbour_debug(int what, int on) {
     case SEAM_NB_OBJECTS: sNbObjects = on != 0; break;
     case SEAM_NB_NPCS: sNbNpcs = on != 0; break;
     case SEAM_NB_AI: sNbAi = on != 0; break;
-    case SEAM_NB_GHOST: sNbGhost = on != 0; break;
+    case SEAM_NB_GHOST:
+        slog("neighbour: neighbour-ghost is removed; drawn neighbours are always fully drawn\n");
+        break;
     case SEAM_NB_TINT: sNbTint = on != 0; break;
     case SEAM_NB_LOG: sNbLog = on != 0; loot_set_log(sNbLog); break;
     }
@@ -2414,7 +2606,7 @@ int roomseamless_neighbour_debug_on(int what) {
     case SEAM_NB_OBJECTS: return sNbObjects;
     case SEAM_NB_NPCS: return sNbNpcs;
     case SEAM_NB_AI: return sNbAi;
-    case SEAM_NB_GHOST: return sNbGhost;
+    case SEAM_NB_GHOST: return 0;   /* (the ghost was removed) */
     case SEAM_NB_TINT: return sNbTint;
     case SEAM_NB_LOG: return sNbLog;
     }
@@ -2485,9 +2677,9 @@ void roomseamless_neighbour_info(char *buf, size_t n) {
         }
     }
     len = snprintf(buf, n,
-                   "neighbour: objects %d npcs %d ai %d ghost %d tint %d log %d; %d room(s), %d snapshot(s), "
+                   "neighbour: objects %d npcs %d ai %d tint %d log %d; %d room(s), %d snapshot(s), "
                    "%d follower(s), %d actor(s) in the drawn rooms\n",
-                   sNbObjects, sNbNpcs, sNbAi, sNbGhost, sNbTint, sNbLog, rooms, snaps, follows, actors);
+                   sNbObjects, sNbNpcs, sNbAi, sNbTint, sNbLog, rooms, snaps, follows, actors);
     for (i = 0; i < SEAM_ACT_MAX && len > 0 && (size_t)len < n; i++) {
         NbRoomState *st;
         int props = 0, k;

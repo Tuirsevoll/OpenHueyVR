@@ -8,6 +8,11 @@ testing no seamless crossing and no follower in ordinary play
 T{ seam-handover? -> 0 }T
 T{ seam-follower? -> 0 }T
 
+testing the room-role questions and the removed ghost
+T{ -1 room-neighbour? -> 0 }T
+T{ -1 room-live? -> 0 }T
+T{ 1 neighbour-ghost -> }T
+
 testing the neighbour toggles and their info
 1 neighbour-objects
 1 neighbour-npcs

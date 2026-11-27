@@ -461,6 +461,7 @@ static const Vec3 kReflPanels[4][4] = {
 };
 
 static Vec3 view_position(const Mat4 *v);
+static int actor_drawn_in_neighbour(int i);
 
 /* the characters on the eye's side drawn mirrored (`mvp`), faded by k, only on quad q (unless
  * over the whole picture) */
@@ -477,7 +478,8 @@ static void reflect_into(Engine *e, const Mat4 *proj, const Mat4 *view, const Ma
         float alpha = a->alpha;
         int off = a->shadow_off;
 
-        if (!actor_shown(a) || (vec3_dot(n, a->pos) - d) * side <= 0.0f || (only >= 0 && i != only)) {
+        if (!actor_shown(a) || actor_drawn_in_neighbour(i) || (vec3_dot(n, a->pos) - d) * side <= 0.0f ||
+            (only >= 0 && i != only)) {
             continue;
         }
         a->alpha = alpha * fminf(k, 1.0f);
@@ -641,6 +643,12 @@ static void draw_props(Engine *e, const Mat4 *vp) {
     draw_props_room(e, &e->room, vp);
 }
 
+/* One drawing rule: an actor whose body is in a drawn neighbour is drawn in that neighbour's
+ * portal pass with T(owner -> played), and is skipped by the played room's actor loops. */
+static int actor_drawn_in_neighbour(int i) {
+    return roomseamless_actor_hidden(i) || roomseamless_actor_room_of_model(i) >= 0;
+}
+
 static void draw_actor(Engine *e, Actor *a, const Mat4 *vp) {
     float alpha = a->alpha, faded = doorway_faded(e, a);
 
@@ -670,11 +678,15 @@ static void draw_actor_in_room(Engine *e, Actor *a, const Room *room, const Mat4
     room_lights_at(room, c, idx);
     lights_for_room(e, room, idx, light_root(a));
     {
-        /* the scripts hid him while he was off screen; the live set shows him */
+        /* the scripts hid him while he was off screen; the live set shows him, fully - no
+         * distance fade and no ghost: alpha is not the neighbour's draw rule */
         int shown = a->visible;
+        float alpha = a->alpha;
 
         a->visible = 1;
+        a->alpha = 1.0f;
         actor_draw(a, vp);
+        a->alpha = alpha;
         a->visible = shown;
     }
 }
@@ -794,7 +806,7 @@ static void portal_room(const SeamPortal *p, const Mat4 *vp, int layer_a, int la
                 continue;
             }
             model = roomseamless_actor_model(id);
-            if (model >= 0 && model < MAX_ACTORS) {
+            if (model >= 0 && model < MAX_ACTORS && !roomseamless_actor_hidden(model)) {
                 draw_actor_in_room(&gEngine, &gEngine.actors[model], p->room, &nvp);
             }
         }
@@ -829,6 +841,9 @@ static void draw_layer(Engine *e, const Mat4 *vp, const Mat4 *view, int layer) {
         render_fog_after(fog_after(layer));
     }
     for (i = 0; i < MAX_ACTORS; i++) {
+        if (actor_drawn_in_neighbour(i)) {
+            continue;   /* (drawn once, in its owner neighbour's portal pass) */
+        }
         if (e->actors[i].used && actor_layer(&e->actors[i]) == layer && layer != 0x1C) {
             draw_actor(e, &e->actors[i], vp);
         }
@@ -916,7 +931,7 @@ static void draw_scene(Engine *e, const Mat4 *proj, const Mat4 *view, Vec3 eye, 
     }
     if (i < MAX_ACTORS && post_soft_begin()) {   /* layer $1C: drawn softened (at half size) */
         for (i = 0; i < MAX_ACTORS; i++) {
-            if (e->actors[i].used && e->actors[i].layer == 0x1C) {
+            if (e->actors[i].used && e->actors[i].layer == 0x1C && !actor_drawn_in_neighbour(i)) {
                 int off = e->actors[i].shadow_off;
 
                 e->actors[i].shadow_off = 1;   /* (its shadow stays in the scene: not softened) */
@@ -952,7 +967,7 @@ static void draw_scene(Engine *e, const Mat4 *proj, const Mat4 *view, Vec3 eye, 
     }
     if (!engine_skip("shine") && post_shine_begin()) {   /* layer $14 again, for its shine */
         for (i = 0; i < MAX_ACTORS; i++) {
-            if (e->actors[i].used && e->actors[i].layer == 0x14) {
+            if (e->actors[i].used && e->actors[i].layer == 0x14 && !actor_drawn_in_neighbour(i)) {
                 use_lights(e, &e->actors[i]);
                 actor_draw(&e->actors[i], &vp);
             }
@@ -1010,7 +1025,7 @@ static void prepare_shadows(Engine *e) {
         int in_neighbour;
 
         a->lights[0] = a->lights[1] = a->lights[2] = -1;
-        in_neighbour = roomseamless_actor_room_of_model(i) >= 0;
+        in_neighbour = roomseamless_actor_room_of_model(i) >= 0 && !roomseamless_actor_hidden(i);
         if (!actor_shown(a) && !in_neighbour) {
             /* Fiona's pose is not run at all when she is not drawn: the VR body and the arms
              * would be left where they were. Say why once a model, in VR. */

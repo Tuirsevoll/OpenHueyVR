@@ -546,10 +546,16 @@ $80000000 constant keep-playing   \ (a sound's id bit: one already playing kept 
 3 constant first-figure-slot
 : figure-in ( kind slot -- )   \ a stalker by his kind, else an event figure (cast.fs), where it is
     {: kind slot | a :}  kind story.base:stalker-actor to a
-    a 0< 0= if  a slot story.base:slot-actor !  kind slot story.base:slot-id !  slot a send stalker-load exit  then
+    a 0< 0= if  a slot story.base:slot-actor !  kind slot story.base:slot-id !  a 0 neighbour-hide-actor  slot a send stalker-load exit  then
+    \ a slot still held by a figure in a drawn neighbour: hide it and give the slot to this room
+    slot story.base:slot-actor @ dup 0< if  drop
+    else
+        dup body? if  body-room room-neighbour?  else  drop false  then
+        if  slot story.base:slot-clear  then
+    then
     slot story.base:slot-actor @ 0< 0= if  exit  then
     slot story.base:cast-actor to a  a 0< if  exit  then
-    a slot story.base:slot-actor !  kind slot story.base:slot-id !  kind a send cast-load ;
+    a slot story.base:slot-actor !  kind slot story.base:slot-id !  a 0 neighbour-hide-actor  kind a send cast-load ;
 : figure-out ( slot -- )  story.base:slot-clear ;
 : figure-in-by ( kind slot exit -- )   \ (a figure loaded, coming in by that exit of this room)
     {: kind slot ex :}  kind slot figure-in  slot story.base:slot-actor @ dup 0< if  drop exit  then  ex swap send to-exit ;
@@ -1720,7 +1726,7 @@ variable cab-searched
     0 slot 3 - cells figure-done + !  >r  snd x f>cell z f>cell  r> send animal-go
     begin  yield  slot 3 - cells figure-done + @  slot figure 0< or  until ;
 : figure-at ( slot F: x y z deg -- )  deg>rad angle-wrap  figure dup 0< if  drop fdrop fdrop fdrop fdrop exit  then  >r xyzw>cells r> send place ;
-: figure-on ( slot -- )  figure dup 0< if  drop exit  then  send activate ;
+: figure-on ( slot -- )  figure dup 0< if  drop exit  then  dup 0 neighbour-hide-actor send activate ;
 \ ---- the hopping figure (kind $1C in slot 3; the old mansion's): it hops in place; struck where it
 \ stands it hops back - the third or fourth time maybe, the fifth surely, it lashes out (her fright
 \ up, the stalker told to come). `hopper:` names one: its hop and hop-back animations, its lash and

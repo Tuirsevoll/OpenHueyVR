@@ -131,9 +131,22 @@ int roomseamless_handover(void);
 /* the drawn Actor of a hactor, by its name's model; -1 if it is not one the live set knows */
 int roomseamless_actor_model(int id);
 int roomseamless_live_room(int room);
+/* 1 if `room` is a drawn neighbour (not the played room) */
+int roomseamless_room_neighbour(int room);
+/* the owner room of a drawn Actor (its body's room), -1 if it has none */
+int roomseamless_actor_owner_room(int model);
 /* the room of its body if that is a drawn neighbour (it is drawn though the scripts hid it off
  * screen); -1 otherwise */
 int roomseamless_actor_room_of_model(int model);
+int roomseamless_actor_hidden(int model);
+void roomseamless_actor_hide(int id, int on);
+/* Convert an actor and its body from its owner room into `to_room` with T, in one step. Fails
+ * (0, nothing changed) when the converted point has no triangle on the target nav: the actor must
+ * stay in its owner room. Also cuts the leg/cloth/shadow caches. */
+int roomseamless_actor_convert(int id, const Mat4 *T, int to_room);
+/* Cut the drawn interpolation/caches after an owner or room-role change (the position does not
+ * change, only which transform draws it). */
+void roomseamless_actor_cut(int model);
 /* a noise in the played room reaching the actor being run in a drawn neighbour through its
  * opening; `door` -1 any. 1 if it reaches him. */
 int roomseamless_hear(int loud, int room, int door);
@@ -154,4 +167,7 @@ void roomseamless_neighbour_info(char *buf, size_t n);
 /* the neighbour pass's time for this eye (main.c, around portal_room) and one AI tick's */
 void roomseamless_note_draw(double ms);
 void roomseamless_note_ai(double ms);
+/* neighbour-trace / HGA_NEIGHBOUR_TRACE: one line per actor for 30 ticks after a role change */
+void roomseamless_trace(int on);
+int roomseamless_trace_on(void);
 #endif
