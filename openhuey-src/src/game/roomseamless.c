@@ -9,6 +9,7 @@
 #include "loot.h"
 #include "progress.h"
 #include "props.h"
+#include "things.h"
 #include "../core/files.h"
 #include "../hactor/hactor.h"
 #include "../platform/vr.h"
@@ -2404,7 +2405,7 @@ void roomseamless_neighbour_debug(int what, int on) {
     case SEAM_NB_AI: sNbAi = on != 0; break;
     case SEAM_NB_GHOST: sNbGhost = on != 0; break;
     case SEAM_NB_TINT: sNbTint = on != 0; break;
-    case SEAM_NB_LOG: sNbLog = on != 0; break;
+    case SEAM_NB_LOG: sNbLog = on != 0; loot_set_log(sNbLog); break;
     }
 }
 

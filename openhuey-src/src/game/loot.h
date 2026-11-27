@@ -52,6 +52,8 @@ void loot_preload_held(int item, int side);
 void loot_spawn_room(int room, const Room *r);
 /* how many props / sparkles it has now (neighbour-info) */
 int loot_room_count(int room);
+/* the neighbour-log switch, set by roomseamless.c (this file must not link it: loot-frame-check) */
+void loot_set_log(int on);
 
 int loot_nearest(Vec3 hand, int skip, float *d2);
 /* a hand takes the prop at `index` (side 0 the left, 1 the right): 1 when it is held there, 0 when

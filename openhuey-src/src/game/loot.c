@@ -11,7 +11,6 @@
 #include "progress.h"
 #include "props.h"
 #include "room.h"
-#include "roomseamless.h"
 #include "sprites.h"
 #include "things.h"
 #include "vrhands.h"
@@ -137,6 +136,7 @@ static int sParsed;
 static Cat sCat[CAT_N];
 static int sCatN;
 static LootProp sProp[LOOT_N];
+static int sLootLog;   /* neighbour-log: the spawn lines (set by roomseamless, which loot must not link) */
 static Template sKey, sDoll, sCard, sPowder, sBall;
 static int sSpark[16], sSparkN;
 static int sQn, sArmed, sSettle;
@@ -2827,7 +2827,7 @@ void loot_spawn_room(int room, const Room *r) {
         }
         fill_from_cat(p, c, c->x, c->y, c->z);
         p->room = room;
-        if (roomseamless_neighbour_debug_on(SEAM_NB_LOG)) {
+        if (sLootLog) {
             fprintf(stderr, "neighbour: ST_%03X loot %d at %.1f %.1f %.1f (fact %d off)\n", room, c->item, c->x,
                     c->y, c->z, c->fact);
         }
@@ -2843,6 +2843,10 @@ int loot_room_count(int room) {
         }
     }
     return n;
+}
+
+void loot_set_log(int on) {
+    sLootLog = on != 0;
 }
 
 void loot_maintain(void) {
