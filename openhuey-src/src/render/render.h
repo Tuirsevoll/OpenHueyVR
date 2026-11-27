@@ -253,6 +253,8 @@ float render_line_height(float scale);
 
 /* save the last drawn frame as a PNG; 0 on failure */
 int render_screenshot(const char *path);
+/* one eye's framebuffer (the VR frame's picture: the 2-D and the panel are already on it) */
+int render_screenshot_of(const char *path, unsigned fbo, int w, int h);
 
 /* an offscreen colour target the size asked (a cutscene picture, or the UI, drawn once). The
  * framebuffer is what render_set_present wants; the texture is that picture. */

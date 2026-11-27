@@ -1690,8 +1690,9 @@ static void chunk(FILE *fp, const char *type, const uint8_t *data, size_t n) {
     fwrite(tail, 1, 4, fp);
 }
 
-int render_screenshot(const char *path) {
-    int w = R.w, h = R.h, y;
+/* a framebuffer's pixels to a PNG: the window's present target (R.present) or one eye's */
+static int screenshot_of(const char *path, unsigned fbo, int w, int h) {
+    int y;
     size_t row = (size_t)w * 3 + 1, raw_n = row * (size_t)h, blocks = (raw_n + 65534) / 65535;
     uint8_t *px = malloc((size_t)w * h * 4), *raw = malloc(raw_n), *z = malloc(raw_n + blocks * 5 + 6);
     uint8_t ihdr[13];
@@ -1708,7 +1709,7 @@ int render_screenshot(const char *path) {
         }
         return 0;
     }
-    glBindFramebuffer(GL_READ_FRAMEBUFFER, R.present);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo);
     glReadnPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, (GLsizei)((size_t)w * h * 4), px);
     for (y = 0; y < h; y++) {   /* GL's rows go up; PNG's go down */
         const uint8_t *src = px + (size_t)(h - 1 - y) * w * 4;
@@ -1753,6 +1754,16 @@ int render_screenshot(const char *path) {
     free(raw);
     free(z);
     return 1;
+}
+
+/* the picture the window shows: the present target, at the size it was drawn */
+int render_screenshot(const char *path) {
+    return screenshot_of(path, R.present, R.w, R.h);
+}
+
+/* one eye's own framebuffer (the VR frame's picture, the 2-D and the panel already on it) */
+int render_screenshot_of(const char *path, unsigned fbo, int w, int h) {
+    return screenshot_of(path, fbo, w, h);
 }
 
 /* a cutscene's picture, drawn once, then shown on a screen in the headset */

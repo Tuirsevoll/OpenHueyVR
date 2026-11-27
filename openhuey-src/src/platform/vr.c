@@ -66,113 +66,143 @@ VrOptions gVrOptions = {
     0         /* desktop_test: off (the headset, or --flat) */
 };
 
-/* ---- the desktop VR test: the launch's choice (vr_desktop.c, vr.h) ---- */
-static int sDesktopWant;      /* this launch asked for the desktop session */
-static int sDesktopOn;        /* ... and it is the session running */
-
-int vr_desktop_request(int on) {
-    sDesktopWant = on ? 1 : 0;
-    return sDesktopWant;
-}
-
-int vr_desktop_wanted(void) { return sDesktopWant; }
-
-int vr_desktop_active(void) { return sDesktopOn; }
-
-
 #if !defined(_WIN32)
 
-int vr_open(void) {
-    if (sDesktopWant) {   /* (D1: the flags parse; the session itself is a later step) */
-        fprintf(stderr, "vr: desktop test mode (not started yet)\n");
-        return 0;
-    }
-    fprintf(stderr, "vr: OpenXR is built for Windows\n");
-    return 0;
-}
-void vr_close(void) {}
-int vr_active(void) { return 0; }
-int vr_begin_frame(void) { return 0; }
-int vr_should_render(void) { return 0; }
-void vr_end_frame(void) {}
-int vr_eye_count(void) { return 0; }
-int vr_eye_active(void) { return -1; }
-int vr_head_view(int eye, Mat4 *view) { (void)eye; (void)view; return 0; }
-void vr_comfort_preview(void) {}
-int vr_comfort_previewing(void) { return 0; }
-int vr_tracking(void) { return 0; }
-float vr_crouch_depth(void) { return 0.0f; }
-float vr_crouch_fraction(void) { return 0.0f; }
-float vr_crouch_anchor(float eye_y) { return eye_y; }
-void vr_crouch_key(float share) { (void)share; }
-void vr_set_crouch_active(int on) { (void)on; }
-void vr_crouch_forget_anchor(void) {}
-int vr_body_view(Mat4 *view) { (void)view; return 0; }
-int vr_eye_body(int eye, Mat4 *view) { (void)eye; (void)view; return 0; }
-float vr_head_yaw(void) { return 0.0f; }
-void vr_set_move_yaw(float yaw) { (void)yaw; }
-float vr_move_yaw(void) { return 0.0f; }
-void vr_set_face_yaw(float yaw) { (void)yaw; }
-float vr_face_yaw(void) { return 0.0f; }
-void vr_stick(float *x, float *y) {
-    if (x != NULL) {
-        *x = 0.0f;
-    }
-    if (y != NULL) {
-        *y = 0.0f;
-    }
-}
-int vr_pad_down(int button) { (void)button; return 0; }
-int vr_pad_pressed(int button) { (void)button; return 0; }
-void vr_pad_clear(void) {}
-void vr_menu_mode(int on) { (void)on; }
-int vr_menu_up(void) { return 0; }
-int vr_run_on(void) { return 0; }
-int vr_talk_held(void) { return 0; }
-float vr_right_stick(void) { return 0.0f; }
-int vr_gesture_now(void) { return -1; }
-void vr_add_turn(float yaw) { (void)yaw; }
-float vr_take_turn(void) { return 0.0f; }
-float vr_peek_turn(void) { return 0.0f; }
-float vr_snap_take(void) { return 0.0f; }
-void vr_request_recenter(void) {}
-int vr_take_recenter(void) { return 0; }
-void vr_anchor_set(int on, Vec3 eye, float yaw) { (void)on; (void)eye; (void)yaw; }
-int vr_anchor_get(Vec3 *eye, float *yaw) { (void)eye; (void)yaw; return 0; }
-int vr_controller(int hand, VrController *out) { (void)hand; (void)out; return 0; }
-int vr_hands_tracked(void) { return 0; }
-void vr_haptic(int hand, float amplitude, float seconds) { (void)hand; (void)amplitude; (void)seconds; }
-int vr_head_at(Vec3 *out) { (void)out; return 0; }
-int vr_head_local(Vec3 *out) { (void)out; return 0; }
-int vr_head_forward(Vec3 *out) { (void)out; return 0; }
-int vr_head_look(float *pitch, Vec3 *forward, Vec3 *up) {
-    (void)pitch;
-    (void)forward;
-    (void)up;
-    return 0;
-}
-void vr_screen_face(void) {}
-void vr_screen_loose(int on) { (void)on; }
-int vr_calibrate(float *height_m, float *scale) { (void)height_m; (void)scale; return 0; }
-int vr_arm_pending(void) { return 0; }
-int vr_arm_save(void) { return 0; }
-void vr_set_height(float height_m) { (void)height_m; }
-void vr_set_scale(float scale) { (void)scale; }
-void vr_body(float *height_m, float *scale) {
-    if (height_m != NULL) {
-        *height_m = 1.6f;
-    }
-    if (scale != NULL) {
-        *scale = 1.0f;
-    }
-}
-int vr_eye_begin(int eye, float znear, float zfar, int *w, int *h, Mat4 *proj, Mat4 *view, unsigned *fbo) {
-    (void)eye; (void)znear; (void)zfar; (void)w; (void)h; (void)proj; (void)view; (void)fbo;
-    return 0;
-}
-void vr_eye_end(int eye) { (void)eye; }
+/* (No OpenXR here: the desktop VR test is the whole session - vr_desktop.c - and vr_api.c is
+ * vr.h's words over it. Nothing to implement in this half.) */
 
 #else
+
+/* The OpenXR back-end, under its own names: vr_api.c is vr.h's words and picks between this and
+ * the desktop session (vr_desktop.c) - which is up is vrd_active()'s. Inside this half every
+ * vr_* below is its xr_* name, so the two back-ends sit in one program without a branch in each. */
+#define vr_open xr_open
+#define vr_close xr_close
+#define vr_active xr_active
+#define vr_begin_frame xr_begin_frame
+#define vr_should_render xr_should_render
+#define vr_end_frame xr_end_frame
+#define vr_eye_count xr_eye_count
+#define vr_eye_active xr_eye_active
+#define vr_eye_begin xr_eye_begin
+#define vr_eye_end xr_eye_end
+#define vr_head_view xr_head_view
+#define vr_tracking xr_tracking
+#define vr_body_view xr_body_view
+#define vr_eye_body xr_eye_body
+#define vr_calibrate xr_calibrate
+#define vr_arm_pending xr_arm_pending
+#define vr_arm_save xr_arm_save
+#define vr_set_height xr_set_height
+#define vr_set_scale xr_set_scale
+#define vr_body xr_body
+#define vr_head_yaw xr_head_yaw
+#define vr_set_move_yaw xr_set_move_yaw
+#define vr_move_yaw xr_move_yaw
+#define vr_set_face_yaw xr_set_face_yaw
+#define vr_face_yaw xr_face_yaw
+#define vr_stick xr_stick
+#define vr_pad_down xr_pad_down
+#define vr_pad_pressed xr_pad_pressed
+#define vr_pad_clear xr_pad_clear
+#define vr_run_on xr_run_on
+#define vr_talk_held xr_talk_held
+#define vr_right_stick xr_right_stick
+#define vr_gesture_now xr_gesture_now
+#define vr_menu_mode xr_menu_mode
+#define vr_menu_up xr_menu_up
+#define vr_crouch_key xr_crouch_key
+#define vr_add_turn xr_add_turn
+#define vr_take_turn xr_take_turn
+#define vr_peek_turn xr_peek_turn
+#define vr_snap_take xr_snap_take
+#define vr_request_recenter xr_request_recenter
+#define vr_take_recenter xr_take_recenter
+#define vr_anchor_set xr_anchor_set
+#define vr_anchor_get xr_anchor_get
+#define vr_controller xr_controller
+#define vr_hands_tracked xr_hands_tracked
+#define vr_haptic xr_haptic
+#define vr_head_at xr_head_at
+#define vr_head_local xr_head_local
+#define vr_head_forward xr_head_forward
+#define vr_head_look xr_head_look
+#define vr_screen_face xr_screen_face
+#define vr_screen_loose xr_screen_loose
+#define vr_comfort_preview xr_comfort_preview
+#define vr_comfort_previewing xr_comfort_previewing
+#define vr_cutscene_screen xr_cutscene_screen
+#define vr_lock_pose xr_lock_pose
+#define vr_crouch_depth xr_crouch_depth
+#define vr_crouch_fraction xr_crouch_fraction
+#define vr_crouch_anchor xr_crouch_anchor
+#define vr_set_crouch_active xr_set_crouch_active
+#define vr_crouch_forget_anchor xr_crouch_forget_anchor
+
+/* this half's own prototypes, under those names (vr.h's are the public ones: vr_api.c) */
+int xr_open(void);
+void xr_close(void);
+int xr_active(void);
+int xr_begin_frame(void);
+int xr_should_render(void);
+void xr_end_frame(void);
+int xr_eye_count(void);
+int xr_eye_active(void);
+int xr_eye_begin(int eye, float znear, float zfar, int *w, int *h, Mat4 *proj, Mat4 *view, unsigned *fbo);
+void xr_eye_end(int eye);
+int xr_head_view(int eye, Mat4 *view);
+int xr_tracking(void);
+int xr_body_view(Mat4 *view);
+int xr_eye_body(int eye, Mat4 *view);
+int xr_calibrate(float *height_m, float *scale);
+int xr_arm_pending(void);
+int xr_arm_save(void);
+void xr_set_height(float height_m);
+void xr_set_scale(float scale);
+void xr_body(float *height_m, float *scale);
+float xr_head_yaw(void);
+void xr_set_move_yaw(float yaw);
+float xr_move_yaw(void);
+void xr_set_face_yaw(float yaw);
+float xr_face_yaw(void);
+void xr_stick(float *x, float *y);
+int xr_pad_down(int button);
+int xr_pad_pressed(int button);
+void xr_pad_clear(void);
+int xr_run_on(void);
+int xr_talk_held(void);
+float xr_right_stick(void);
+int xr_gesture_now(void);
+void xr_menu_mode(int on);
+int xr_menu_up(void);
+void xr_crouch_key(float share);
+void xr_add_turn(float yaw);
+float xr_take_turn(void);
+float xr_peek_turn(void);
+float xr_snap_take(void);
+void xr_request_recenter(void);
+int xr_take_recenter(void);
+void xr_anchor_set(int on, Vec3 eye, float yaw);
+int xr_anchor_get(Vec3 *eye, float *yaw);
+int xr_controller(int hand, VrController *out);
+int xr_hands_tracked(void);
+void xr_haptic(int hand, float amplitude, float seconds);
+int xr_head_at(Vec3 *out);
+int xr_head_local(Vec3 *out);
+int xr_head_forward(Vec3 *out);
+int xr_head_look(float *pitch, Vec3 *forward, Vec3 *up);
+void xr_screen_face(void);
+void xr_screen_loose(int on);
+void xr_comfort_preview(void);
+int xr_comfort_previewing(void);
+void xr_cutscene_screen(int active, Vec3 corners[4]);
+void xr_lock_pose(int on);
+float xr_crouch_depth(void);
+float xr_crouch_fraction(void);
+float xr_crouch_anchor(float eye_y);
+void xr_set_crouch_active(int on);
+void xr_crouch_forget_anchor(void);
+
 
 #define XR_USE_PLATFORM_WIN32
 #define XR_USE_GRAPHICS_API_OPENGL
@@ -1751,10 +1781,6 @@ int vr_open(void) {
     HGLRC rc;
     int spins;
 
-    if (sDesktopWant) {   /* (D1: the flags parse; the session itself is a later step) */
-        fprintf(stderr, "vr: desktop test mode (not started yet)\n");
-        return 0;
-    }
     memset(&sFrame, 0, sizeof(sFrame));
     sLoader = open_loader();
     if (sLoader == NULL) {
@@ -2027,8 +2053,8 @@ static float quat_yaw(XrQuaternionf q) {
 }
 
 /* one placement: level, 1.8 m in front of the look at this moment. Stored, not rebuilt.
- * The look's forward in play space is R_y(yaw)·(0,0,-1) = (-sin yaw, 0, -cos yaw) and its right is
- * R_y(yaw)·(1,0,0) = (cos yaw, 0, -sin yaw): the x of each was taken positive, which put the panel
+ * The look's forward in play space is R_y(yaw)Â·(0,0,-1) = (-sin yaw, 0, -cos yaw) and its right is
+ * R_y(yaw)Â·(1,0,0) = (cos yaw, 0, -sin yaw): the x of each was taken positive, which put the panel
  * at the *opposite* yaw - a menu would open as far to one side as the player had turned to the
  * other. */
 static void place_screen(Vec3 out[4]) {

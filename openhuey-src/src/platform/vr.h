@@ -91,6 +91,9 @@ int vr_desktop_request(int on);
 int vr_desktop_wanted(void);
 /* the session running is the desktop one (vr_active() and this: the picture is a window) */
 int vr_desktop_active(void);
+/* one frame's desktop input: main.c calls it after platform_poll, every frame (a look belongs to
+ * the frame, not to the 30-a-second ticks). Nothing when a headset has the session. */
+void vr_desktop_tick(void);
 
 int vr_open(void);          /* the session, ready to draw; 0 on failure */
 void vr_close(void);

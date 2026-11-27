@@ -92,6 +92,7 @@ create spot  -258e f, -10e f, 174e f,   \ (on the circle, between the scarecrows
 : calibrate-wanted? ( -- flag )
     vr?  vr-settings vr.calibrate-start l@ 0<> and
     vr-settings vr.calibrated l@ 0= and
+    vr-desktop? 0= and   \ (the desktop VR test: 1.73 m, or the saved height - nothing to stand still for)
     vr-settings vr.seated l@ 0= and ;   \ (seated: its own height sizes the world)
 : calibrate-take ( -- )
     vr-tracking? if

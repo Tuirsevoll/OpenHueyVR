@@ -1028,7 +1028,7 @@ static void draw_flat(Engine *e) {
         render_text(16, (float)e->height - render_line_height(scale) - 16, scale, 0xF0E8C0FF, e->hud, (int)strlen(e->hud));
     }
     render_end();
-    if (e->screenshot[0] != 0) {   /* (the game's picture: before the console goes over it) */
+    if (e->screenshot[0] != 0 && !vr_active()) {   /* (the game's picture: before the console goes over it) */
         if (render_screenshot(e->screenshot)) {
             forth_printf(e->forth, "saved %s\n", e->screenshot);
         } else {
@@ -1038,6 +1038,20 @@ static void draw_flat(Engine *e) {
     }
     console_draw(&e->console, e->width, e->height);
     render_end();
+}
+
+/* a VR frame's picture, asked for by `screenshot`: the eye's own framebuffer - the 2-D and the
+ * panel already on it - not the 2-D layer alone (draw_flat's save is the flat path's) */
+static void vr_eye_screenshot(Engine *e, unsigned fbo, int w, int h) {
+    if (e->screenshot[0] == 0) {
+        return;
+    }
+    if (render_screenshot_of(e->screenshot, fbo, w, h)) {
+        forth_printf(e->forth, "saved %s\n", e->screenshot);
+    } else {
+        forth_printf(e->forth, "screenshot: can't write %s\n", e->screenshot);
+    }
+    e->screenshot[0] = 0;
 }
 
 static void draw_eye(Engine *e, const Mat4 *proj, const Mat4 *view) {
@@ -1546,6 +1560,7 @@ static void draw_frame(Engine *e) {
                 render_show_stage(render_stage_tex(), &vp, corners);
                 if (i == 0) {
                     platform_mirror(fbo, w, h);
+                    vr_eye_screenshot(e, fbo, w, h);
                 }
                 vr_eye_end(i);
             }
@@ -1613,6 +1628,7 @@ static void draw_frame(Engine *e) {
                 }
                     if (i == 0) {
                         platform_mirror(fbo, w, h);
+                        vr_eye_screenshot(e, fbo, w, h);
                     }
                     vr_eye_end(i);
                 }
@@ -1789,8 +1805,8 @@ int main(int argc, char **argv) {
         platform_close();
         return 1;
     }
-    if (vr_active()) {
-        platform_swap_interval(0);   /* the runtime paces the frames */
+    if (vr_active() && !vr_desktop_active()) {
+        platform_swap_interval(0);   /* the runtime paces the frames (the desktop test's monitor does) */
     }
     if (!render_init()) {
         vr_close();
@@ -1907,6 +1923,7 @@ int main(int argc, char **argv) {
             memset(e->input.pressed, 0, sizeof(e->input.pressed));
             e->input.mouse_dx = e->input.mouse_dy = 0;
         }
+        vr_desktop_tick();   /* (the desktop test's look, buttons and hands: every frame, after the poll) */
 
         if (vr_active()) {   /* scripts lay the menus out for the panel, not for one eye */
             e->width = UI_W;
