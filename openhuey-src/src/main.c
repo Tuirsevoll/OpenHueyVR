@@ -92,6 +92,7 @@ typedef struct Options {
     int nmods;
     int gl33;           /* --gl33: OpenGL 3.3's way (gl.h) */
     int flat;           /* --flat: the window, not the headset (no OpenXR session) */
+    int vr_desktop;     /* --vr-desktop: the VR gameplay in a window, no OpenXR (vr_desktop.c) */
 } Options;
 
 static int parse_options(int argc, char **argv, Options *o) {
@@ -113,6 +114,8 @@ static int parse_options(int argc, char **argv, Options *o) {
             o->gl33 = 1;
         } else if (strcmp(argv[i], "--flat") == 0) {
             o->flat = 1;   /* (the desktop window, no OpenXR: to inspect the game without a headset) */
+        } else if (strcmp(argv[i], "--vr-desktop") == 0) {
+            o->vr_desktop = 1;   /* (the VR gameplay in a window, no OpenXR: platform/vr_desktop.c) */
         } else if (strcmp(argv[i], "--title") == 0) {
             o->title = 1;
         } else if (strcmp(argv[i], "--update") == 0) {
@@ -127,13 +130,57 @@ static int parse_options(int argc, char **argv, Options *o) {
             o->test = argv[++i];
             o->hidden = 1;
         } else if (argv[i][0] == '-') {
-            fprintf(stderr, "usage: openhuey [--hidden] [--frames N] [--eval code] [--test file.fs [--full]] [--mod folder|zip] [--mods folder] [--import disc.iso] [--update] [--title] [--gl33] [--flat] [disc.iso | data folder]\n");
+            fprintf(stderr, "usage: openhuey [--hidden] [--frames N] [--eval code] [--test file.fs [--full]] [--mod folder|zip] [--mods folder] [--import disc.iso] [--update] [--title] [--gl33] [--flat] [--vr-desktop] [disc.iso | data folder]\n");
             return 0;
         } else {
             o->data = argv[i];
         }
     }
     return 1;
+}
+
+/* ---- the desktop VR test (platform/vr_desktop.c): which session this launch runs ---- */
+
+/* the VR options' "Desktop Test Mode" row, read before the scripts (vr-options.fs loads after the
+ * session is chosen): 1 on, 0 off, -1 not saved. The file is Forth - the row's line is
+ * `1 vr-settings vr.desktop-test l!` - so the number the save wrote comes first. */
+static int saved_desktop_test(void) {
+    char path[1100];
+    char line[256];
+    FILE *fp;
+    int on = -1;
+
+    snprintf(path, sizeof(path), "%svr-options.fs", disc_user_dir());
+    fp = fopen(path, "r");
+    if (fp == NULL) {
+        return -1;
+    }
+    while (fgets(line, sizeof(line), fp) != NULL) {
+        if (strstr(line, "vr.desktop-test") != NULL) {
+            on = strtol(line, NULL, 10) != 0;
+        }
+    }
+    fclose(fp);
+    return on;
+}
+
+/* 1: this launch plays as VR with no OpenXR. --vr-desktop, then $HGA_VR_DESKTOP /
+ * $OPENHUEY_VR_DESKTOP ("" and "0" are off), then the options' saved row. */
+static int desktop_test_wanted(const Options *o) {
+    static const char *const kEnv[2] = {"HGA_VR_DESKTOP", "OPENHUEY_VR_DESKTOP"};
+    int i;
+
+    if (o->vr_desktop) {
+        return 1;
+    }
+    for (i = 0; i < 2; i++) {
+        const char *v = getenv(kEnv[i]);
+
+        if (v != NULL) {
+            return !(v[0] == 0 || strcmp(v, "0") == 0);
+        }
+    }
+    return saved_desktop_test() == 1;
 }
 
 /* the tables only the game's executable has (data/exetables.h): the library's, else read from the
@@ -1704,6 +1751,7 @@ int main(int argc, char **argv) {
     const Uint64 tick_ns = 1000000000ull / TICKS_PER_SECOND;
     long frame = 0;
     int fullscreen = 0;   /* (the window as it is) */
+    int desktop;          /* this launch plays as VR in a window (--vr-desktop, $HGA_VR_DESKTOP, the options) */
     int i;
 
     if (!parse_options(argc, argv, &opt)) {
@@ -1730,7 +1778,13 @@ int main(int argc, char **argv) {
     if (!platform_open("OpenHuey", 1280, 720, opt.hidden, opt.gl33)) {
         return 1;
     }
-    if (!opt.hidden && opt.test == NULL && !opt.flat && !vr_open()) {   /* the picture is the headset; tests stay
+    desktop = desktop_test_wanted(&opt);
+    vr_desktop_request(desktop);   /* (before vr_open: which session this launch runs) */
+    if (desktop && opt.flat) {
+        fprintf(stderr, "vr: --vr-desktop: --flat ignored for this launch\n");
+    }
+    if (!opt.hidden && opt.test == NULL && !(opt.flat && !desktop) && !vr_open()) {   /* the picture is the headset
+                                                                          * (or the desktop test's window); tests stay
                                                                           * headless; --flat is the desktop window */
         platform_close();
         return 1;

@@ -76,8 +76,21 @@ typedef struct VrOptions {
      * player's reach, the furthest a controller went from the head while it was measured, metres.
      * 0: not measured - the body sizes the arm from the eye height (vrbody.c) */
     float arm_reach;
+    /* the desktop VR test (vr_desktop.c): the game as VR, in a window, with no OpenXR session - a
+     * simulated head on the mouse and the pad, and a hand ray. The row's own note is that it takes
+     * the next launch: a session is chosen before the options file is read. --vr-desktop and
+     * $HGA_VR_DESKTOP / $OPENHUEY_VR_DESKTOP ask for it too, and win over this row. */
+    int32_t desktop_test;
 } VrOptions;
 extern VrOptions gVrOptions;
+
+/* ---- the desktop VR test: this launch's choice, and what the session became ---- */
+/* before vr_open: 1 asks for the desktop session (no OpenXR). The options' saved row is read
+ * first (main.c), so the flag and the environment win. 1 if this launch asked for it. */
+int vr_desktop_request(int on);
+int vr_desktop_wanted(void);
+/* the session running is the desktop one (vr_active() and this: the picture is a window) */
+int vr_desktop_active(void);
 
 int vr_open(void);          /* the session, ready to draw; 0 on failure */
 void vr_close(void);

@@ -62,12 +62,31 @@ VrOptions gVrOptions = {
     1,        /* body_fp_head: the first-person head is shrunk away (on) */
     0.06f,    /* cam_back: the camera 6 cm behind her eyes, in her head (vrbody.c's EYE_BACK_M) */
     0.01f,    /* cam_up: ... and a centimetre higher (EYE_UP_M) */
-    0.0f      /* arm_reach: not measured - the body sizes the arm from the eye height */
+    0.0f,     /* arm_reach: not measured - the body sizes the arm from the eye height */
+    0         /* desktop_test: off (the headset, or --flat) */
 };
+
+/* ---- the desktop VR test: the launch's choice (vr_desktop.c, vr.h) ---- */
+static int sDesktopWant;      /* this launch asked for the desktop session */
+static int sDesktopOn;        /* ... and it is the session running */
+
+int vr_desktop_request(int on) {
+    sDesktopWant = on ? 1 : 0;
+    return sDesktopWant;
+}
+
+int vr_desktop_wanted(void) { return sDesktopWant; }
+
+int vr_desktop_active(void) { return sDesktopOn; }
+
 
 #if !defined(_WIN32)
 
 int vr_open(void) {
+    if (sDesktopWant) {   /* (D1: the flags parse; the session itself is a later step) */
+        fprintf(stderr, "vr: desktop test mode (not started yet)\n");
+        return 0;
+    }
     fprintf(stderr, "vr: OpenXR is built for Windows\n");
     return 0;
 }
@@ -1732,6 +1751,10 @@ int vr_open(void) {
     HGLRC rc;
     int spins;
 
+    if (sDesktopWant) {   /* (D1: the flags parse; the session itself is a later step) */
+        fprintf(stderr, "vr: desktop test mode (not started yet)\n");
+        return 0;
+    }
     memset(&sFrame, 0, sizeof(sFrame));
     sLoader = open_loader();
     if (sLoader == NULL) {
