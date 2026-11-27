@@ -35,12 +35,8 @@ strings: stalker-actor-name  2 debilitas daniella riccardo  6 debilitas debilita
     summoner-id send summoner-reset ;
 : slot-unload ( -- )  slot2 @ dup 0< if  drop exit  then  send stalker-unload  -1 slot2 ! ;
 : slot-clear ( slot -- )   \ whoever is in a slot let go (a figure unloaded, a stalker out)
-    dup slot-actor @ dup 0< if  2drop exit  then
-    \ a figure whose owner room is still drawn: hide it, but do not unload it or T-pose it
-    dup body? over body-room room-neighbour? and if
-        dup 1 neighbour-hide-actor
-        -1 over slot-actor !  -1 over slot-id !  2drop exit
-    then
+    live-slot-clear
+    dup slot-actor @ dup 0< if  2drop exit  then                              ( slot a )
     over cast-actor over = if  send cast-unload  else  send stalker-unload  then
     -1 over slot-actor !  -1 swap slot-id ! ;
 

@@ -75,7 +75,7 @@ enum: door-way  2 held-way barred-way open-way shut-way ;
 \ searches it ----
 create out-at /vec allot
 : settle ( -- )  my-model @ dup 0< if  drop  else  actor-settle  then ;   \ (put somewhere: his hanging parts afresh - Pursuer_Place's +0x850)
-: place-at-exit ( exit facing-in? -- ok? )
+: place-at-exit ( exit facing-in? -- ok? )  live-place-at-exit
     {: e facing-in :}
     e 2 exit-spot dup 0< if  drop fdrop fdrop fdrop false exit  then  {: tri :}
     in-at vec!  e 0 exit-spot drop out-at vec!
@@ -83,12 +83,13 @@ create out-at /vec allot
     facing-in if  out-at in-at  else  in-at out-at  then  vec-heading body-turn  true ;
 \ through a door into her room he comes from its doorway - the exit's spot 12 beyond it - turned
 \ in, and walks in (Pursuer_EnterRoom: Rooms_ExitTriIn, the exit's heading turned round)
-: come-through ( exit -- ok? )
+: come-through ( exit -- ok? )  live-come-through
     {: e :}  e 1 exit-spot dup 0< if  drop fdrop fdrop fdrop false exit  then  {: tri :}
     out-at vec!  e 2 exit-spot in-tri !  in-at vec!
     room-id tri out-at vec@ body-place  settle
     out-at in-at vec-heading body-turn  true ;
 : placed-anywhere ( -- )   \ (Actor_TeleportRandom: no exit to stand at)
+    live-placed-anywhere
     random-tri dup 0< if  drop fiona body-tri  then
     dup 0< if  drop exit  then  room-id swap dup tri-center body-place  settle ;
 defer down-away ( -- )   ' noop is down-away   \ knocked out of health out of her sight (stalker/struck.fs)
@@ -387,18 +388,21 @@ create fs-a /vec allot  create fs-b /vec allot
 : lead-dropped ( -- )
     lead @  dup pull-hewie =  over 3 = or  over pull-noise = or  swap pull-fiona = or if  lead-trailing  then ;
 : after-her-gone ( -- )   \ (in the run Hewie gone: no wait - Pursuer_LeaveScreenEnding)
+    live-after-gone
     my-mode @ after-her = if  avoid-clear  her-room route! drop  hewie-played? 0= if  follow-wait away-search !  then  exit  then
     my-mode @ held-off =  hewie-played? or if  exit  then
     lead @ pull-fiona = if  heading-for-her mode!  follow-wait away-search !  then
     lead-dropped ;
 : gone-from-view ( -- )   \ (Pursuer_LeaveScreen: the room's doings forgotten - Pursuer_ResetForRoom)
+    live-gone
     held-as-she-goes  door-passed  -1 combo !  0 combo-step !
-    0 out-going !  -1 body-tri!  my-path path-clear  ['] noop step !  no-search search-phase !  -1 anim !
+    0 out-going !  -1 body-tri!  live-tri-reset  my-path path-clear  ['] noop step !  no-search search-phase !  -1 anim !  live-anim-reset
     \ (a door he was in the middle of - Pursuer_FinishCrossing: the doors let it go as the room is left,
     \ Doors_SaveAll - is his no more, nor is he coming in by one)
     0 apart !  -1 held-door !  -1 asked !  -1 door-use !  0 entering !  0 barging !  0 wandering-out !  0 for-her !
     after-her-gone ;
 : back-on-floor ( -- )
+    live-back-on-floor
     making-for @ 0< 0=  to-door f@ 80e f<= and if
         making-for @ false place-at-exit if  come-into-play exit  then
     then

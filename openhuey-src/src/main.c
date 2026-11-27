@@ -646,7 +646,10 @@ static void draw_props(Engine *e, const Mat4 *vp) {
 /* One drawing rule: an actor whose body is in a drawn neighbour is drawn in that neighbour's
  * portal pass with T(owner -> played), and is skipped by the played room's actor loops. */
 static int actor_drawn_in_neighbour(int i) {
-    return roomseamless_actor_hidden(i) || roomseamless_actor_room_of_model(i) >= 0;
+    int owner = roomseamless_actor_owner_room(i);
+
+    return roomseamless_actor_hidden(i) || roomseamless_live_skip(i) ||
+           (owner >= 0 && owner != gEngine.room.id);
 }
 
 static void draw_actor(Engine *e, Actor *a, const Mat4 *vp) {
@@ -793,24 +796,8 @@ static void portal_room(const SeamPortal *p, const Mat4 *vp, int layer_a, int la
             draw_props_room(&gEngine, p->room, &nvp);
         }
     }
-    /* the characters in the neighbour: their own bodies' room, drawn in its pass. A follower
-     * of the crossing is one of these too; the portal's clip hides the ones off to the side. */
-    if (layer_a == 1 && roomseamless_neighbour_debug_on(SEAM_NB_NPCS)) {
-        int id;
-
-        for (id = 0; id < HACTOR_MAX; id++) {
-            HBody *b = hactor_body(id);
-            int model;
-
-            if (b == NULL || !b->has || b->room != p->room->id) {
-                continue;
-            }
-            model = roomseamless_actor_model(id);
-            if (model >= 0 && model < MAX_ACTORS && !roomseamless_actor_hidden(model)) {
-                draw_actor_in_room(&gEngine, &gEngine.actors[model], p->room, &nvp);
-            }
-        }
-    }
+    /* L1 base: no characters are drawn in a neighbour. The live-room layer will draw only
+     * owner-room actors once it exists (L5); N1–N3 objects stay below. */
     render_clip_plane(NULL);
     if (p->tint) {
         render_mesh_tint(1.0f, 1.0f, 1.0f, 1.0f);
@@ -1022,11 +1009,14 @@ static void prepare_shadows(Engine *e) {
     render_shadows_begin();
     for (i = 0; i < MAX_ACTORS; i++) {
         Actor *a = &e->actors[i];
-        int in_neighbour;
+        int owner;
 
         a->lights[0] = a->lights[1] = a->lights[2] = -1;
-        in_neighbour = roomseamless_actor_room_of_model(i) >= 0 && !roomseamless_actor_hidden(i);
-        if (!actor_shown(a) && !in_neighbour) {
+        owner = roomseamless_actor_owner_room(i);
+        if (owner >= 0 && owner != e->room.id) {
+            continue;   /* (L1 base: only the played room's actors are prepared) */
+        }
+        if (!actor_shown(a)) {
             /* Fiona's pose is not run at all when she is not drawn: the VR body and the arms
              * would be left where they were. Say why once a model, in VR. */
             if (vr_active() && a->used && strncmp(a->name, "O_FI", 4) == 0) {
@@ -1035,42 +1025,30 @@ static void prepare_shadows(Engine *e) {
             }
             continue;
         }
+        actor_prepare(a);
+        /* The headset is at her eyes: her head, face and hair are collapsed in the drawn mesh
+         * so the view is not inside them. The VR body's own shrink (game/vrbody.c) does the
+         * same at the bone level, and both are the one option: "Body: Hide Head in First
+         * Person" (vr.body-fp-head). Off, the head is there - for a mirror, a shadow or a
+         * player who wants to see it, at the price of the eye being inside it.
+         *
+         * Asked every frame, for every drawn actor: the collapse stays in the mesh until
+         * something sends the vertices back, and a cutscene or a movie has no sFp to ask with -
+         * so hide 0 is what gives her head back there. */
         {
-            int was_visible = a->visible;
+            int hide_head = a == sFp && gVrOptions.body_fp_head;
 
-            if (in_neighbour) {
-                a->visible = 1;   /* (the live set draws a character its scripts hid off screen) */
-            }
-            actor_prepare(a);
-            /* The headset is at her eyes: her head, face and hair are collapsed in the drawn mesh
-             * so the view is not inside them. The VR body's own shrink (game/vrbody.c) does the
-             * same at the bone level, and both are the one option: "Body: Hide Head in First
-             * Person" (vr.body-fp-head). Off, the head is there - for a mirror, a shadow or a
-             * player who wants to see it, at the price of the eye being inside it.
-             *
-             * Asked every frame, for every drawn actor: the collapse stays in the mesh until
-             * something sends the vertices back, and a cutscene or a movie has no sFp to ask with -
-             * so hide 0 is what gives her head back there. */
-            {
-                int hide_head = a == sFp && gVrOptions.body_fp_head;
+            actor_hide_head(a, hide_head);
+            {   /* TEMPORARY (remove once the cutscene's head is confirmed): the state as a scene begins */
+                static int was = -1;
 
-                actor_hide_head(a, hide_head);
-                {   /* TEMPORARY (remove once the cutscene's head is confirmed): the state as a scene begins */
-                    static int was = -1;
-
-                    if (strncmp(a->name, "O_FI", 4) == 0 && hide_head != was) {
-                        fprintf(stderr, "VRHEAD hide=%d scene=%d\n", hide_head, cutscene_on_screen());
-                        was = hide_head;
-                    }
+                if (strncmp(a->name, "O_FI", 4) == 0 && hide_head != was) {
+                    fprintf(stderr, "VRHEAD hide=%d scene=%d\n", hide_head, cutscene_on_screen());
+                    was = hide_head;
                 }
             }
-            if (!in_neighbour) {
-                light_actor(e, a);   /* (a neighbour's lights are its own room's, at the draw) */
-            }
-            if (in_neighbour) {
-                a->visible = was_visible;
-            }
         }
+        light_actor(e, a);
     }
     render_shadows_end();
 }

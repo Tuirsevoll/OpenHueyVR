@@ -141,6 +141,7 @@ create ex-at /vec allot
     over sit-then-stay-act = or  over lie-then-stay-act = or  over stand-then-stay-act = or
     swap drop ;
 : fiona-left ( exit -- )
+    live-fiona-left
     \ (a script that has him lets go first - Hewie_FullStop, vtable +0x90 - so he decides to follow her;
     \ before 0.2.42 he stayed held, and as the script let go his default wiped the decision: left behind)
     his-busy @ if  0 his-busy !  0 his-was-busy !  full-stop  then

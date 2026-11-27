@@ -134,12 +134,13 @@ static double sNbDrawMs, sNbDrawWorst, sNbAiMs, sNbAiWorst;
 static int sNbDrawN, sNbAiN;
 static long sNbStatsAt;
 static char sLastHandover[160], sLastSight[160], sLastRefused[160];
-/* neighbour-trace: one line per actor for 30 ticks after a role change, plus jump/outside checks */
+/* live-room trace: one line per actor for 30 ticks after a role change, plus jump/outside checks */
 static int sNbTrace = -1;
 static long sTraceUntil;
 static Vec3 sTraceLast[MAX_ACTORS];
 static int sTraceLastRoom[MAX_ACTORS];
 static char sTraceWhy[MAX_ACTORS][20];
+static unsigned char sTraceSkip[MAX_ACTORS];
 static void trace_tick(Engine *e);
 static void trace_note(int model, const char *why);
 static void actor_cut(Actor *a);
@@ -295,12 +296,8 @@ int roomseamless_actor_owner_room(int model) {
 /* the drawn model's body is in a drawn neighbour: it must be prepared and drawn there, not in the
  * played room's actor loop */
 int roomseamless_actor_room_of_model(int model) {
-    int r = owner_room_of(model);
-
-    if (model >= 0 && model < MAX_ACTORS && sForceHide[model]) {
-        return -1;   /* (a slot handed to the played room) */
-    }
-    return roomseamless_room_neighbour(r) ? r : -1;
+    (void)model;
+    return -1;   /* (L1 base: a room's actors are not drawn beside another room) */
 }
 
 int roomseamless_actor_hidden(int model) {
@@ -948,8 +945,8 @@ static void followers_tick(Engine *e) {
                 continue;
             }
             slog("follower: %s through ST_%03X->ST_%03X at the plane\n", hactor_name(f->actor), f->from, f->to);
+            f->used = 0;   /* (the handler must see the follower over before it arrives) */
             follow_send(f, "seam-through");
-            f->used = 0;
             live_hold_set(f->actor, 1);   /* (his tick waits a frame, until seam-through has settled him) */
         }
     }
@@ -1635,6 +1632,7 @@ void roomseamless_reset(void) {
     memset(sLiveHold, 0, sizeof(sLiveHold));
     memset(sLiveHoldAt, 0, sizeof(sLiveHoldAt));
     memset(sForceHide, 0, sizeof(sForceHide));
+    memset(sTraceSkip, 0, sizeof(sTraceSkip));
     memset(sTraceLastRoom, 0xFF, sizeof(sTraceLastRoom));   /* (-1: a fresh first place) */
     for (i = 0; i < FOLLOW_MAX; i++) {
         sFollow[i].used = 0;
@@ -2160,8 +2158,8 @@ void roomseamless_tick(struct Engine *ee) {
         }
     }
     if (!e->paused && !e->still && !gCamDir.scene) {
-        live_tick(e);
-        followers_tick(e);
+        /* L1 base: no live-set tick and no follower; the room scripts' original off-screen
+         * behaviour runs until the live-room context exists (L2/L5). */
     }
     trace_tick(e);
     /* a crossing's hold is one frame: released if its `seam-through` never arrived */
@@ -2433,6 +2431,8 @@ void roomseamless_outline(struct Engine *ee, const Mat4 *vp) {
 
 /* the neighbour pass's time (main.c, around portal_room) and one live-set AI tick */
 void roomseamless_note_draw(double ms) {
+    static long over_logged = -1;
+
     if (ms < 0.0) {
         ms = 0.0;
     }
@@ -2441,9 +2441,15 @@ void roomseamless_note_draw(double ms) {
     if (ms > sNbDrawWorst) {
         sNbDrawWorst = ms;
     }
+    if (ms > 1.5 && over_logged != gEngine.ticks) {
+        over_logged = gEngine.ticks;
+        slog("neighbour: over budget draw %.3f ms/eye (1.5); still drawing fully\n", ms);
+    }
 }
 
 void roomseamless_note_ai(double ms) {
+    static long over_logged = -1;
+
     if (ms < 0.0) {
         ms = 0.0;
     }
@@ -2451,6 +2457,10 @@ void roomseamless_note_ai(double ms) {
     sNbAiN++;
     if (ms > sNbAiWorst) {
         sNbAiWorst = ms;
+    }
+    if (ms > 1.0 && over_logged != gEngine.ticks) {
+        over_logged = gEngine.ticks;
+        slog("neighbour: over budget AI %.3f ms (1.0); still ticking fully\n", ms);
     }
 }
 
@@ -2494,7 +2504,7 @@ static void nb_stats(Engine *e) {
 
 static int trace_enabled(void) {
     if (sNbTrace < 0) {
-        sNbTrace = getenv("HGA_NEIGHBOUR_TRACE") != NULL;
+        sNbTrace = getenv("HGA_LIVE_TRACE") != NULL || getenv("HGA_NEIGHBOUR_TRACE") != NULL;
     }
     return sNbTrace;
 }
@@ -2510,6 +2520,23 @@ int roomseamless_trace_on(void) {
     return trace_enabled();
 }
 
+/* neighbour-trace / live-trace action: the base-game paths a live tick must never take unseen */
+void roomseamless_live_note(const char *what) {
+    int id = hactor_self();
+    HBody *b = id >= 0 ? hactor_body(id) : NULL;
+    Actor *a = id >= 0 ? actor_of_hactor(id) : NULL;
+    int room = b != NULL && b->has ? b->room : -1;
+
+    slog("live: %s id=%d name=%s room=ST_%03X ctx=ST_%03X anim=%d tri=%d motion=%d frame=%.1f\n",
+         what != NULL ? what : "?", id, id >= 0 ? hactor_name(id) : "engine", room, gEngine.room.id,
+         a != NULL ? a->motion : -1, b != NULL ? b->tri : -1, a != NULL ? a->motion : -1,
+         a != NULL ? a->frame : 0.0f);
+}
+
+int roomseamless_live_skip(int model) {
+    return model >= 0 && model < MAX_ACTORS && sTraceSkip[model] != 0;
+}
+
 static void trace_note(int model, const char *why) {
     if (model >= 0 && model < MAX_ACTORS && why != NULL) {
         snprintf(sTraceWhy[model], sizeof(sTraceWhy[model]), "%s", why);
@@ -2517,10 +2544,13 @@ static void trace_note(int model, const char *why) {
 }
 
 static void trace_tick(Engine *e) {
-    int id;
+    int id, m;
 
     if (!trace_enabled() || e->ticks > sTraceUntil) {
         return;
+    }
+    for (m = 0; m < MAX_ACTORS; m++) {
+        sTraceSkip[m] = 0;   /* (one frame only) */
     }
     for (id = 0; id < HACTOR_MAX; id++) {
         HBody *b = hactor_body(id);
@@ -2545,7 +2575,7 @@ static void trace_tick(Engine *e) {
         owner_room = owner >= 0 ? roomseamless_room(owner) : NULL;
         draw_t = owner < 0 ? "none" : owner == e->room.id ? "identity"
                  : roomseamless_room_neighbour(owner) ? "T(owner->played)" : "none";
-        slog("ntrace t=%ld id=%d name=%s owner=%s body.room=%s tri=%d pos=(%.1f,%.1f,%.1f) yaw=%.3f "
+        slog("ltrace t=%ld id=%d name=%s owner=%s body.room=%s tri=%d pos=(%.1f,%.1f,%.1f) yaw=%.3f "
              "drawT=%s vis=%d alpha=%.2f motion=%d frame=%.1f why=%s\n",
              (long)e->ticks, id, a->name, own, body, b != NULL ? b->tri : -1, a->pos.x, a->pos.y, a->pos.z,
              a->yaw, draw_t, a->visible, a->alpha, a->motion, a->frame,
@@ -2554,9 +2584,11 @@ static void trace_tick(Engine *e) {
             if (sTraceLastRoom[model] == owner && owner >= 0) {
                 float d = vec3_len(vec3_sub(a->pos, sTraceLast[model]));
                 if (d > 20.0f) {
-                    slog("neighbour: JUMP id=%d %s owner=ST_%03X (%.1f,%.1f,%.1f) -> (%.1f,%.1f,%.1f) d=%.1f\n",
+                    slog("live: JUMP id=%d %s owner=ST_%03X (%.1f,%.1f,%.1f) -> (%.1f,%.1f,%.1f) d=%.1f "
+                         "(not drawn this frame)\n",
                          id, a->name, owner, sTraceLast[model].x, sTraceLast[model].y, sTraceLast[model].z,
                          a->pos.x, a->pos.y, a->pos.z, d);
+                    sTraceSkip[model] = 1;
                 }
             }
             sTraceLast[model] = a->pos;
@@ -2564,9 +2596,11 @@ static void trace_tick(Engine *e) {
             if (owner_room != NULL &&
                 (a->pos.x < owner_room->mesh.lo.x - 10.0f || a->pos.x > owner_room->mesh.hi.x + 10.0f ||
                  a->pos.z < owner_room->mesh.lo.z - 10.0f || a->pos.z > owner_room->mesh.hi.z + 10.0f)) {
-                slog("neighbour: OUTSIDE id=%d %s owner=ST_%03X pos=(%.1f,%.1f,%.1f) mesh=(%.1f..%.1f, %.1f..%.1f)\n",
+                slog("live: OUTSIDE id=%d %s owner=ST_%03X pos=(%.1f,%.1f,%.1f) mesh=(%.1f..%.1f, %.1f..%.1f) "
+                     "(not drawn this frame)\n",
                      id, a->name, owner, a->pos.x, a->pos.y, a->pos.z, owner_room->mesh.lo.x,
                      owner_room->mesh.hi.x, owner_room->mesh.lo.z, owner_room->mesh.hi.z);
+                sTraceSkip[model] = 1;
             }
         }
     }

@@ -140,6 +140,10 @@ int roomseamless_actor_owner_room(int model);
 int roomseamless_actor_room_of_model(int model);
 int roomseamless_actor_hidden(int model);
 void roomseamless_actor_hide(int id, int on);
+/* one frame's draw skip after live: JUMP / OUTSIDE; never moves the actor */
+int roomseamless_live_skip(int model);
+/* L0 diagnostics: a named base-game path (gone-from-view, place-at-exit, fiona-left, ...) */
+void roomseamless_live_note(const char *what);
 /* Convert an actor and its body from its owner room into `to_room` with T, in one step. Fails
  * (0, nothing changed) when the converted point has no triangle on the target nav: the actor must
  * stay in its owner room. Also cuts the leg/cloth/shadow caches. */
