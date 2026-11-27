@@ -78,8 +78,32 @@ The proposed default while `live-quiet?` is true:
 
 L4 may refine this list when the place instance can record deferred beats.
 
-## L0/L1 removal note
+## Implemented so far
 
-L1 deliberately returns NPCs to the original off-screen behaviour before live loading: no Prompt 3
-followers, no live-set tick, no ghost. The live-room context and per-room stores are then built on a
-clean base. `neighbour_actor_convert` is not kept once `live_body_cross()` exists.
+- **L0**: `live-trace`, `HGA_LIVE_TRACE`, `ltrace`, `live:` action/jump lines, and this inventory.
+- **L1**: the Prompt 3 live/follower draw and script demotion are removed. Actors are drawn only
+  for their owner room == the played room; a neighbour's actors are not drawn. The base scripts
+  again run their ordinary off-screen behaviour. No ghost/fade.
+- **L2**: `room_load_live` (currently a full-load wrapper over `room_load_view`) loads mesh, nav,
+  lights, doors and placed objects without touching the played look or the global loot/vase
+  resets. `live-info` prints each live room's nav/placed/doors/loot counts. ST_011 loading ST_012
+  gave `nav=577 placed=1 doors=2` at the checkpoint.
+- **L3**: `live_ctx_enter`/`live_ctx_leave` swaps `gEngine.room` with a live room and writes its
+  room-local changes back; `live-quiet?`, `played-room`, `live-room?`, `live-probe`; Forth body
+  read words use a converted proxy while a context is active (writes still use the real body).
+  The probe on ST_011→ST_012 printed `room-id=ST_012`, Fiona `tri=397 pos=(56,0,-0.5)`, and exit
+  0's spot, then restored ST_011.
+
+## Still open
+
+- L4 place instances per live room and the story-moment gate.
+- L5 partitioning the actor frame/message delivery by owner context.
+- L6 stalker/figure story-state guards.
+- L7 cross-room paths and two-segment senses.
+- L8 `live_body_cross` and removal of live-room doorway/exit teleports.
+- L9 Hewie's cross-room follow.
+- L10 drop-out, saves and performance measurement.
+
+The per-room stores in the inventory are **not yet swapped** for loot, vases, levers, mirror,
+spots, things, triggers, particles, messages, obstacles, camera sets or `e->blockers`; L3 only
+swaps the `Room` struct and the body read proxy. That is the next work.
