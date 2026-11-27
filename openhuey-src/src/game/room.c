@@ -1025,12 +1025,15 @@ static void vases_grow_known(Room *r) {
 }
 /* ---- a room drawn beside the played one (Seamless room loading; game/roomseamless.c) ---- */
 
+int room_load_live(Room *r, int id) {
+    return room_load_view(r, id);
+}
+
 /* The same mesh and texture path room_load takes - the library's mesh.gltf and its texture
- * bank first - but only what drawing needs: no loot_reset, room_vases_reset or
- * sprites_group_bank (a draw-only room must not touch the played room's globals), no nav
- * mesh, and no placed objects: their shown / hidden / moved state is the room scripts' (a
- * gate cage parked out of the way, a lever, the memo), and a draw-only room runs none of them.
- * Their defaults put the courtyard's "ori" cage right in the doorway. */
+ * bank first - but only what a room needs to be live: no loot_reset, room_vases_reset or
+ * sprites_group_bank (a live room must not touch the played room's globals), no global look.
+ * Its nav, doors, lights and placed objects are loaded; its look belongs to the caller's
+ * per-room look store. */
 int room_load_view(Room *r, int id) {
     char path[64];
     size_t size;

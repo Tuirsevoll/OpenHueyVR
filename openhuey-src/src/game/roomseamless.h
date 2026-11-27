@@ -18,6 +18,8 @@
 #ifndef ROOMSEAMLESS_H
 #define ROOMSEAMLESS_H
 
+#include "../hactor/hactor.h"
+
 #include "room.h"
 
 #include <stdint.h>
@@ -144,6 +146,17 @@ void roomseamless_actor_hide(int id, int on);
 int roomseamless_live_skip(int model);
 /* L0 diagnostics: a named base-game path (gone-from-view, place-at-exit, fiona-left, ...) */
 void roomseamless_live_note(const char *what);
+/* L2: the loaded live rooms' nav/placed/doors/loot counts */
+void roomseamless_live_info(void);
+/* L3: enter/leave a live room's context; 0 if not live or nested */
+int roomseamless_live_ctx_enter(int id);
+void roomseamless_live_ctx_leave(void);
+int roomseamless_live_ctx_active(void);
+int roomseamless_live_ctx_played(void);
+int roomseamless_live_quiet(void);
+/* Forth body reads: convert a body into the active live room; never write the real body */
+int roomseamless_live_body_proxy(int id, HBody *out);
+void roomseamless_live_probe(int id);
 /* Convert an actor and its body from its owner room into `to_room` with T, in one step. Fails
  * (0, nothing changed) when the converted point has no triangle on the target nav: the actor must
  * stay in its owner room. Also cuts the leg/cloth/shadow caches. */

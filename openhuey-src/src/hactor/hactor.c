@@ -23,6 +23,10 @@ static int (*sBlowAt)(float out[3]);
 void hactor_set_blow_at(int (*fn)(float out[3])) {
     sBlowAt = fn;
 }
+static HBodyProxy sBodyProxy;
+void hactor_set_body_proxy(HBodyProxy fn) {
+    sBodyProxy = fn;
+}
 
 HBody *hactor_body(int id) { return sForth != NULL ? forth_actor_body(sForth, id) : NULL; }
 int hactor_self(void) { return sForth != NULL ? forth_actor_self(sForth) : -1; }
@@ -69,12 +73,16 @@ PRIM(p_body_off) { me(f, "body-off (no actor is being run)")->has = 0; }   /* ou
 /* actor id's body: it must be there, and in the house */
 static HBody *bodied(Forth *f, Cell id, const char *what) {
     HBody *b = hactor_body((int)id);   /* (NULL for an id whose actor is gone) */
+    static HBody proxy;
 
     if (b == NULL) {
         forth_error(f, "%s: no actor %ld", what, (long)id);
     }
     if (!b->has) {
         forth_error(f, "%s: %s has no body", what, hactor_name((int)id));
+    }
+    if (sBodyProxy != NULL && sBodyProxy((int)id, &proxy)) {
+        return &proxy;   /* (a live-room read: converted for this room; never written) */
     }
     return b;
 }

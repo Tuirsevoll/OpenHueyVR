@@ -94,11 +94,14 @@ int room_exists(int id);
 int room_load(Room *r, int id);
 /* mesh, textures and placed objects only: no vase reset, no effect-bank swap. For a prop's model. */
 int room_load_prop(Room *r, int id);
+/* A live room: the same mesh, textures, nav, lights, doors and placed objects a played room
+ * needs, with no global state touched. (The former view loader is kept as the implementation;
+ * callers parse the room's look separately.) */
+int room_load_live(Room *r, int id);
 /* A room drawn beside the played one (Seamless room loading): its mesh (the library's glTF,
- * else the PAC's), GPU upload, textures, lights and doors - the same mesh and texture path
- * room_load uses, and no global state touched (no loot, vases, sprite banks or sounds). Its
- * placed objects are not loaded: only its own scripts know which are shown, hidden or moved
- * (the courtyard's "ori" cage is parked by them). 0 if it can't be read. */
+ * else the PAC's), GPU upload, textures, nav, lights, doors and placed objects - the same mesh
+ * and texture path room_load uses, and no global state touched (no loot, vases, sprite banks or
+ * sounds). 0 if it can't be read. */
 int room_load_view(Room *r, int id);
 /* what room_load does that room_load_view did not (sprite banks, nav mesh, the look, the placed objects,
  * loot and vases reset): a view-loaded room made the played one (game/roomseamless.c swaps it in) */

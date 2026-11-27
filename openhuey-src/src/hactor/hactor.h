@@ -43,6 +43,11 @@ void hactor_reset(void);
 void hactor_send(int from, int to, int kind, const Cell *args, int n);
 void hactor_broadcast(int from, int kind, const Cell *args, int n);
 
+/* a read proxy for a body in a live-room context (NULL/0: the real body). The game installs
+ * this; the hactor library stays linkable without the room layer. */
+typedef int (*HBodyProxy)(int id, HBody *out);
+void hactor_set_body_proxy(HBodyProxy fn);
+
 /* the hands' hard swing, for `body-point` (a point of interest while one is there): the game puts
  * vrhands_blow_at in here. It is a hook because this is a library the forth tool links without the
  * hands; with none set (NULL) `body-point` says there is none, as the hands do when nothing is there */

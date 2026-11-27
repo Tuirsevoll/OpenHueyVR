@@ -129,6 +129,11 @@ static int sDbgPortal = 1, sDbgOutline, sDbgTint, sDbgLog;
  * full AI (no ghost fallback), the blue tint and its log */
 static int sNbObjects = 1, sNbNpcs = 1, sNbAi = 1, sNbTint, sNbLog;
 static unsigned char sForceHide[MAX_ACTORS];   /* a slot handed to the played room: not drawn */
+/* L3 room context: a live room is gEngine.room for the duration of its tick, then put back */
+static int sCtxDepth;
+static int sCtxPlayed;
+static Room *sCtxRoom;
+static Room sCtxSaved;
 static int sNbStats = -1;
 static double sNbDrawMs, sNbDrawWorst, sNbAiMs, sNbAiWorst;
 static int sNbDrawN, sNbAiN;
@@ -1586,7 +1591,7 @@ static void neighbours_update(Engine *e) {
         if (slot >= SEAM_ACT_MAX) {
             return;
         }
-        ok = room_load_view(&sNb[slot], other);
+        ok = room_load_live(&sNb[slot], other);
         if (ok) {
             room_look_parse(&sNb[slot], &sNbLook[slot]);
             loot_spawn_room(other, &sNb[slot]);   /* (its sparkles, from the catalog and the facts) */
@@ -2531,6 +2536,151 @@ void roomseamless_live_note(const char *what) {
          what != NULL ? what : "?", id, id >= 0 ? hactor_name(id) : "engine", room, gEngine.room.id,
          a != NULL ? a->motion : -1, b != NULL ? b->tri : -1, a != NULL ? a->motion : -1,
          a != NULL ? a->frame : 0.0f);
+}
+
+void roomseamless_live_info(void) {
+    int i;
+
+    for (i = 0; i < SEAM_ACT_MAX; i++) {
+        int d, doors = 0;
+        Room *r = &sNb[i];
+
+        if (r->id < 0) {
+            continue;
+        }
+        for (d = 0; d < ROOM_DOORS; d++) {
+            doors += r->doors[d].present != 0;
+        }
+        slog("live: ST_%03X nav=%d placed=%d doors=%d loot=%d\n", r->id, r->nav.ntris, r->placed.n,
+             doors, loot_room_count(r->id));
+    }
+    slog("live: played ST_%03X nav=%d placed=%d, %d live room(s)\n", gEngine.room.id,
+         gEngine.room.nav.ntris, gEngine.room.placed.n,
+         1 + (sNb[0].id >= 0) + (sNb[1].id >= 0) + (sNb[2].id >= 0) + (sNb[3].id >= 0) +
+         (sNb[4].id >= 0) + (sNb[5].id >= 0) + (sNb[6].id >= 0) + (sNb[7].id >= 0));
+}
+
+int roomseamless_live_ctx_enter(int id) {
+    Room *r = roomseamless_room(id);
+
+    if (r == NULL || sCtxDepth != 0) {
+        slog("live: ctx enter ST_%03X refused (%s)\n", id, r == NULL ? "not live" : "nested");
+        return 0;
+    }
+    sCtxPlayed = gEngine.room.id;
+    sCtxRoom = r;
+    sCtxDepth = 1;
+    if (r != &gEngine.room) {
+        sCtxSaved = gEngine.room;
+        gEngine.room = *r;   /* (writes go back to the neighbour on leave) */
+    }
+    return 1;
+}
+
+void roomseamless_live_ctx_leave(void) {
+    if (sCtxDepth == 0) {
+        slog("live: ctx leave with no context (unbalanced)\n");
+        return;
+    }
+    if (sCtxRoom != &gEngine.room) {
+        *sCtxRoom = gEngine.room;   /* (the room's own door/placed state moves back) */
+        gEngine.room = sCtxSaved;
+    }
+    sCtxDepth = 0;
+    sCtxRoom = NULL;
+}
+
+int roomseamless_live_ctx_active(void) {
+    return sCtxDepth != 0;
+}
+
+int roomseamless_live_ctx_played(void) {
+    return sCtxDepth != 0 ? sCtxPlayed : gEngine.room.id;
+}
+
+int roomseamless_live_quiet(void) {
+    return sCtxDepth != 0 && gEngine.room.id != sCtxPlayed;
+}
+
+/* A body read inside a live room: its owner position converted into the context room. The real
+ * body is never written. Fiona in the played room and a body in the context room are the common
+ * cases; a body in another live room is converted through the active seam when there is one. */
+int roomseamless_live_body_proxy(int id, HBody *out) {
+    HBody *b = hactor_body(id);
+    Mat4 t;
+    Vec3 p, head, point;
+    float h;
+    int k, tri;
+
+    if (sCtxDepth == 0 || sCtxRoom == NULL || b == NULL || !b->has || out == NULL) {
+        return 0;
+    }
+    if (b->room == sCtxRoom->id) {
+        *out = *b;
+        return 1;
+    }
+    if (b->room == sCtxPlayed) {
+        for (k = 0; k < sActN; k++) {
+            if (sAct[k].other == sCtxRoom->id) {
+                t = sAct[k].t_ab;
+                goto converted;
+            }
+        }
+    } else if (sCtxRoom->id == sCtxPlayed) {
+        for (k = 0; k < sActN; k++) {
+            if (sAct[k].other == b->room) {
+                t = sAct[k].t_ba;
+                goto converted;
+            }
+        }
+    }
+    return 0;
+converted:
+    p = mat4_point(&t, vec3(b->pos[0], b->pos[1], b->pos[2]));
+    *out = *b;
+    out->room = sCtxRoom->id;
+    out->pos[0] = p.x;
+    out->pos[1] = p.y;
+    out->pos[2] = p.z;
+    out->yaw = turn_yaw(&t, b->yaw);
+    if (b->has_head) {
+        head = mat4_point(&t, vec3(b->head[0], b->head[1], b->head[2]));
+        out->head[0] = head.x;
+        out->head[1] = head.y;
+        out->head[2] = head.z;
+    }
+    if (b->has_point) {
+        point = mat4_point(&t, vec3(b->point[0], b->point[1], b->point[2]));
+        out->point[0] = point.x;
+        out->point[1] = point.y;
+        out->point[2] = point.z;
+    }
+    tri = navmesh_find(&sCtxRoom->nav, p, 8.0f, &h);
+    out->tri = tri;
+    return 1;
+}
+
+void roomseamless_live_probe(int id) {
+    HBody *real, proxy;
+    Vec3 at;
+    int tri;
+
+    if (!roomseamless_live_ctx_enter(id)) {
+        return;
+    }
+    real = hactor_body(gCamDir.player);
+    slog("live-probe room-id=ST_%03X played=ST_%03X exit0-tri=%d\n", gEngine.room.id, sCtxPlayed,
+         tri = exit_spot(&gEngine.room, &gEngine.world, 0, 0, &at));
+    if (tri >= 0) {
+        slog("live-probe exit0=(%.2f,%.2f,%.2f) nav=%d\n", at.x, at.y, at.z, gEngine.room.nav.ntris);
+    }
+    if (real != NULL && real->has && roomseamless_live_body_proxy(gCamDir.player, &proxy)) {
+        slog("live-probe fiona room=ST_%03X tri=%d pos=(%.2f,%.2f,%.2f) yaw=%.3f\n", proxy.room, proxy.tri,
+             proxy.pos[0], proxy.pos[1], proxy.pos[2], proxy.yaw);
+    } else {
+        slog("live-probe fiona: no proxy\n");
+    }
+    roomseamless_live_ctx_leave();
 }
 
 int roomseamless_live_skip(int model) {
