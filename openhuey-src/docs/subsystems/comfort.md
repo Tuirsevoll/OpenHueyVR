@@ -51,6 +51,7 @@ rest single floats (`sf@ sf!`).
 | `vr.panic-shake` | the camera shaken by her panic | 0 |
 | `vr.panic-stumbles` | she stumbles, and one time in five falls, running blindly into things | 1 |
 | `vr.panic-haptics` | the heartbeat on the controllers: 0 off, 1 half, 2 full | 2 |
+| `vr.desktop-test` | the desktop VR test: the game as VR in a window with no OpenXR session (takes the next launch - the session is chosen before this file is read) | 0 |
 
 | Word | Stack | Meaning |
 |---|---|---|
@@ -59,6 +60,7 @@ rest single floats (`sf@ sf!`).
 | `vr-gesture` | `-- g` | the turn stick's Hewie gesture this tick: 0 up (go / attack), 1 down (come), 2 its click (stay), -1 none |
 | `vr-menu?` | `-- flag` | a menu is up: the triggers page the tabs, they do not crouch / kick |
 | `vr-tracking?` | `-- flag` | the headset's pose is found (a calibration can measure it) |
+| `vr-desktop?` | `-- flag` | the session running is the desktop VR test (no headset: the height is the saved one, or 1.73 m) |
 | `vr-arm-pending?` | `-- flag` | the calibration's reach is being measured (the row says Arms out...) |
 | `vr-arm-save?` | `-- flag` | the reach has just been measured: the scripts save the options once |
 | `hand-stops-clear` | `--` | the arms' stops dropped (a snap turn: the hands' places moved with her) |
@@ -343,3 +345,51 @@ The F1 settings menu (`scripts/graphics.fs`) is still the keyboard's: arrow keys
 A headset session prints one line to the console as it opens - `vr: comfort 1 (0.75), scenes from
 her eyes 0, world scale 0.894 (eye 1.79 m), seated 0` - so a setting that never reached the
 engine can be told from one that did nothing (vr.c, the first frame).
+
+## The desktop VR test
+
+The game as VR with no headset (`src/platform/vr_desktop.c`, `vr_desktop.h`; picked per word in
+`src/platform/vr_api.c`): the same `vr.h` words and the same `vr_eye_begin` / `draw_scene` /
+`platform_mirror` picture path - the portals, the stencil reflections, the VR body and the hands are
+the headset's own code - with a simulated head where a headset's pose would be: one mono eye, a
+window-sized framebuffer with colour and depth + stencil, an 85 degree field of view across. The
+OpenXR half of `vr.c` is untouched and is still what a headset runs; where OpenXR is not built (no
+Windows) the desktop session is the only one.
+
+- **Asking for it**: `--vr-desktop`; `$HGA_VR_DESKTOP` / `$OPENHUEY_VR_DESKTOP` (`0` or empty is
+  off, anything else on); or the VR Enhancements row **Desktop Test Mode**, which takes the next
+  launch (the session is chosen before `scripts/vr-options.fs` is read, so `main.c`
+  `saved_desktop_test` reads the row's own line first). The flag wins over the environment, the
+  environment over the row; `--vr-desktop` wins over `--flat` and says so. `--flat` without it,
+  and a headset launch, are exactly as they were.
+- **The head**: the play space's origin at the neutral head, as a headset's. The mouse looks (yaw,
+  and pitch clamped at 1.45 rad); `W A S D` (or the arrows) are the movement stick, Shift runs,
+  Ctrl crouches - the head goes down by `vr.crouch-on` of the eye height, so `story/crouch.fs`
+  follows - and `R` recenters. The eye height is the saved one when `calibrated`, else 1.73 m for
+  the session (never written over a calibration); the first-run "stand straight" screen is skipped
+  (`opening.fs`), and Page Up prints the height in use rather than measuring one.
+- **The right hand**: a ray along the look at the wheel's distance (0.4 .. 2.0 m, 0.9 to start),
+  `index` on the left button, `grip` on the right one or `G` - so grabs, shoves, levers, hide spots
+  and the mirror curtains are the headset's own.
+- **The buttons** (`vr.h`'s numbers): `E` (and the left button in a menu) use - 0 and 5; the left
+  button the trigger - 1; `G` / the right button the grip - 3; `P` pause - 6; `Y` the status
+  screen - 7.
+- **The pad** (any `SDL_Gamepad`, read whole by `platform_pad`): the left stick walks, the right
+  looks (a snap a push when `vr.turn-snap`, else a smooth turn) and pitches, L3 runs, R3
+  recenters, L2 the grip, R2 the trigger, L1 crouches, Cross uses, Circle steps back, Square
+  kicks, Triangle / Share the status screen, Options pauses, the d-pad is Hewie's gestures (up go
+  / attack, down come). In this mode the flat game's pad-as-keyboard map and the right stick's
+  gestures (`pad_poll`) are skipped, so a press is only the VR button it is; `--flat`, a failed VR
+  start and a headset keep them. Haptics go to the pad's motors.
+- **The mouse**: captured at the start; Esc lets it go, a click in the window takes it again, and
+  the console (`` ` ``) frees it while it is open.
+- **The debug keys** (this mode only): F6 `seam-outline`; F7 the played room's seam and the live
+  set (to the console, and two lines under the corner line); F10 `seam-portal`, with Shift the
+  tint and with Ctrl the log (`roomseamless_debug`). F3 is the free camera, with `W A S D`, Space
+  / Ctrl for up and down, and the mouse without the right button; while it is free the head's own
+  look, stick and buttons stand aside (`vr_desktop_freed`), and F3 puts her back where she was.
+  F1, F2, F4, F5, F8, F9, F11, F12, Delete and the console key keep what they had.
+- **The corner line**: `DESKTOP VR  ST_xxx  eye 1.74 m`, drawn straight into the eye (so it is in
+  every picture and every `screenshot`), with F7's two lines under it. `vr-desktop?` is the
+  scripts' test for the mode.
+

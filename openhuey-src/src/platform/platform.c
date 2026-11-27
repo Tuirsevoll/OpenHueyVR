@@ -2,6 +2,7 @@
 #include "platform.h"
 
 #include "gl.h"
+#include "vr.h"   /* (vr_desktop_active: the desktop VR test reads the pad itself) */
 
 #include <stdio.h>
 #include <string.h>
@@ -224,6 +225,30 @@ void platform_rumble(int small_on, float large) {
     }
 }
 
+/* the pad as it is, for a reader that wants the pad and not the keyboard (the desktop VR test:
+ * vr_desktop.c). The flat game's own reading of it is pad_poll. */
+void platform_pad(PadState *out) {
+    int b;
+
+    if (out == NULL) {
+        return;
+    }
+    memset(out, 0, sizeof(*out));
+    if (sPad == NULL) {
+        return;
+    }
+    out->present = 1;
+    out->lx = stick_axis(SDL_GAMEPAD_AXIS_LEFTX);
+    out->ly = stick_axis(SDL_GAMEPAD_AXIS_LEFTY);
+    out->rx = (float)SDL_GetGamepadAxis(sPad, SDL_GAMEPAD_AXIS_RIGHTX) / 32767.0f;
+    out->ry = (float)SDL_GetGamepadAxis(sPad, SDL_GAMEPAD_AXIS_RIGHTY) / 32767.0f;
+    out->lt = (float)SDL_GetGamepadAxis(sPad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) / 32767.0f;
+    out->rt = (float)SDL_GetGamepadAxis(sPad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) / 32767.0f;
+    for (b = 0; b < SDL_GAMEPAD_BUTTON_COUNT; b++) {
+        out->down[b] = SDL_GetGamepadButton(sPad, (SDL_GamepadButton)b) ? 1 : 0;
+    }
+}
+
 /* a context of the version asked for (core); NULL if the driver has none */
 static SDL_GLContext make_context(int major, int minor, int debug) {
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, major);
@@ -319,6 +344,7 @@ void platform_poll(Input *in) {
     in->text[0] = 0;
     in->fullscreen_toggle = 0;
     in->debug_skip_cycle = 0;
+    in->mouse_wheel = 0.0f;
     memset(in->typed, 0, sizeof(in->typed));
     while (SDL_PollEvent(&e)) {
         switch (e.type) {
@@ -356,13 +382,17 @@ void platform_poll(Input *in) {
             }
             break;
         case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
-            if (pad_key((SDL_GamepadButton)e.gbutton.button) != SDL_SCANCODE_UNKNOWN) {
+            if (!vr_desktop_active() &&
+                pad_key((SDL_GamepadButton)e.gbutton.button) != SDL_SCANCODE_UNKNOWN) {   /* (the desktop test reads the pad itself) */
                 in->pressed[pad_key((SDL_GamepadButton)e.gbutton.button)] = true;
             }
             break;
         case SDL_EVENT_MOUSE_MOTION:
             in->mouse_dx += e.motion.xrel;
             in->mouse_dy += e.motion.yrel;
+            break;
+        case SDL_EVENT_MOUSE_WHEEL:
+            in->mouse_wheel += e.wheel.y;
             break;
         case SDL_EVENT_TEXT_INPUT:
             if (strlen(in->text) + strlen(e.text.text) < sizeof(in->text)) {
@@ -375,7 +405,15 @@ void platform_poll(Input *in) {
         const bool *kb = SDL_GetKeyboardState(NULL);
         int k;
 
-        pad_poll(in);
+        if (vr_desktop_active()) {
+            /* the desktop VR test reads the pad itself (vr_desktop.c): the flat map would hold the
+             * keys the flat game reads - cross runs, the right stick is Hewie's gestures - on top
+             * of the VR buttons the same press already gives */
+            in->stick_x = in->stick_y = 0.0f;
+            memset(sPadHeld, 0, sizeof(sPadHeld));
+        } else {
+            pad_poll(in);
+        }
         for (k = 0; k < SDL_SCANCODE_COUNT; k++) {
             sHeld[k] = (kb[k] && !is_action_key((SDL_Scancode)k)) || sPadHeld[k];
         }

@@ -4,6 +4,7 @@
 #define VR_H
 
 #include "../core/mathx.h"
+#include "platform.h"   /* (Input: the desktop tick reads the frame's keys and mouse) */
 
 #include <stdint.h>
 
@@ -93,7 +94,10 @@ int vr_desktop_wanted(void);
 int vr_desktop_active(void);
 /* one frame's desktop input: main.c calls it after platform_poll, every frame (a look belongs to
  * the frame, not to the 30-a-second ticks). Nothing when a headset has the session. */
-void vr_desktop_tick(void);
+void vr_desktop_tick(const Input *in);
+/* the free camera (F3) has the camera and the mouse: the desktop head's own look, stick and
+ * buttons stand aside (bind_engine.c freecam_tick sets this; D5). */
+void vr_desktop_freed(int on);
 
 int vr_open(void);          /* the session, ready to draw; 0 on failure */
 void vr_close(void);

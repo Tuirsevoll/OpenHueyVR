@@ -90,7 +90,8 @@ extern void xr_eye_end(int eye);
 int vr_desktop_request(int on) { return vrd_request(on); }
 int vr_desktop_wanted(void) { return vrd_wanted(); }
 int vr_desktop_active(void) { return vrd_active(); }
-void vr_desktop_tick(void) { vrd_tick(); }
+void vr_desktop_tick(const Input *in) { vrd_tick(in); }
+void vr_desktop_freed(int on) { vrd_freed(on); }
 
 int vr_open(void) {
 #ifdef _WIN32

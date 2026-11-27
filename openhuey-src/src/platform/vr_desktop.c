@@ -68,6 +68,8 @@ static int sFboW, sFboH;
 static int sDown[8], sPressed[8];
 static float sStickX, sStickY, sRightX;
 static int sRun, sTalk;
+static int sFreed;                     /* the free camera (F3) has the camera and the mouse */
+static int sGesture = -1;              /* 0 up, 1 down (the pad's d-pad): a tick takes it */
 static float sSnapTurn;
 static int sSnapArmed = 1;
 static int sTurnClick;                 /* the turn stick's click, last frame (R3: recenter) */
@@ -554,12 +556,13 @@ void vrd_pad_clear(void) {
     for (i = 0; i < 8; i++) {
         sPressed[i] = 0;
     }
+    sGesture = -1;   /* (a tick had its chance: a gesture is one a push, not one a frame) */
 }
 
 int vrd_run_on(void) { return sRun ? 1 : 0; }
 int vrd_talk_held(void) { return sTalk ? 1 : 0; }
 float vrd_right_stick(void) { return sRightX; }
-int vrd_gesture_now(void) { return -1; }   /* (the pad's D-pad gives Hewie's: vrd_tick, the pad) */
+int vrd_gesture_now(void) { return sGesture; }   /* (the pad's d-pad: up go / attack, down come) */
 
 void vrd_menu_mode(int on) { sMenuMode = on ? 1 : 0; }
 int vrd_menu_up(void) { return sMenuMode; }
@@ -643,6 +646,10 @@ int vrd_controller(int hand, VrController *out) {
 
 int vrd_hands_tracked(void) { return sOn ? 1 : 0; }
 
+/* the free camera's turn: the head keeps its pose (so leaving F3 puts her look back as it was)
+ * and nothing of the head's own input is read while it is on */
+void vrd_freed(int on) { sFreed = on ? 1 : 0; }
+
 void vrd_haptic(int hand, float amplitude, float seconds) {
     (void)hand;
     if (!sOn || amplitude <= 0.0f || seconds <= 0.0f) {
@@ -701,11 +708,235 @@ int vrd_comfort_previewing(void) {
 }
 
 /* ---- a frame's input ---- */
-/* D2: the pose and the head only. The mouse, the keys and the pad follow (D3/D4). */
-void vrd_tick(void) {
-    if (!sOn) {
+
+/* the buttons' edges: `pressed` is the frame one goes down, `down` held */
+static int sDownWas[8];
+static int sShiftWas, sRecenterWas, sEscWas, sMouseWas;   /* (the last frame's) */
+static int sRunPadWas, sRecenterPadWas;                   /* the pad's L3, R3 */
+static int sDpadWas[2];                                   /* the d-pad's up, down */
+static Uint64 sLastNs;
+
+static void pad_note(int button, int down) {
+    down = down ? 1 : 0;
+    if (down && !sDownWas[button]) {
+        sPressed[button] = 1;
+    }
+    sDownWas[button] = down;
+    sDown[button] = down;
+}
+
+static int key_down(const bool *k, SDL_Scancode sc) {
+    return k != NULL && k[sc] ? 1 : 0;
+}
+
+/* one frame: the mouse's look and the hand's ray, W A S D (and the arrows) the stick, Shift the
+ * run, Ctrl the crouch (the pad's L1 too), E use, G / the right button the grip, the left button
+ * the trigger, R a recenter. The pad's own are D4's (the same state). Esc lets the mouse go; a
+ * click in the window takes it again. main.c may have freed the mouse for the console: then
+ * nothing here reads it. */
+void vrd_tick(const Input *in) {
+    const bool *k;
+    int lmb, rmb;
+    float dt;
+    Uint64 now;
+
+    if (!sOn || in == NULL) {
         return;
     }
+    k = SDL_GetKeyboardState(NULL);
+    now = SDL_GetTicksNS();
+    dt = sLastNs != 0 ? (float)((double)(now - sLastNs) / 1.0e9) : 0.0f;
+    sLastNs = now;
+    if (dt > 0.1f) {
+        dt = 0.1f;   /* (a stall is not a long frame's look) */
+    }
+    lmb = (in->mouse_buttons & SDL_BUTTON_MASK(SDL_BUTTON_LEFT)) != 0;
+    rmb = (in->mouse_buttons & SDL_BUTTON_MASK(SDL_BUTTON_RIGHT)) != 0;
+
+    /* the mouse's capture: Esc lets go, a click takes it again */
+    if (key_down(k, SDL_SCANCODE_ESCAPE)) {
+        if (!sEscWas && sCaptured) {
+            platform_mouse_capture(0);
+            sCaptured = 0;
+        }
+        sEscWas = 1;
+    } else {
+        sEscWas = 0;
+        if (!sCaptured && lmb && !sMouseWas) {
+            platform_mouse_capture(1);
+            sCaptured = 1;
+        }
+    }
+    sMouseWas = lmb;
+
+    if (sFreed) {   /* (the free camera has the mouse and the camera: the head stands aside) */
+        int i;
+
+        sStickX = sStickY = 0.0f;
+        sRightX = 0.0f;
+        sIndex = sGrip = 0.0f;
+        for (i = 0; i < 8; i++) {
+            pad_note(i, 0);
+        }
+        return;
+    }
+
+    /* the look: the frame's mouse motion, not a tick's */
+    if (sCaptured) {
+        sYaw += VRD_TURN_PER_PIXEL * in->mouse_dx;
+        sPitch -= VRD_TURN_PER_PIXEL * in->mouse_dy;
+        sPitch = clampf(sPitch, -VRD_PITCH_MAX, VRD_PITCH_MAX);
+        if (sYaw > 3.14159265f) {
+            sYaw -= 6.28318531f;
+        } else if (sYaw < -3.14159265f) {
+            sYaw += 6.28318531f;
+        }
+    }
+    /* the right hand's reach: the wheel (up is further) */
+    if (in->mouse_wheel != 0.0f) {
+        sHandDist = clampf(sHandDist + in->mouse_wheel * 0.08f, VRD_HAND_NEAR, VRD_HAND_FAR);
+    }
+
+    /* the stick (y down: forward is -1, as the pad's) */
+    {
+        float x = (float)(key_down(k, SDL_SCANCODE_D) || key_down(k, SDL_SCANCODE_RIGHT));
+        float y = (float)(key_down(k, SDL_SCANCODE_S) || key_down(k, SDL_SCANCODE_DOWN));
+
+        x -= (float)(key_down(k, SDL_SCANCODE_A) || key_down(k, SDL_SCANCODE_LEFT));
+        y -= (float)(key_down(k, SDL_SCANCODE_W) || key_down(k, SDL_SCANCODE_UP));
+        if (x != 0.0f || y != 0.0f) {
+            float len = sqrtf(x * x + y * y);
+
+            sStickX = x / len;
+            sStickY = y / len;
+        } else {
+            sStickX = sStickY = 0.0f;
+        }
+    }
+
+    /* run: Shift held (the pad's L3 toggles it, D4) */
+    {
+        int shift = key_down(k, SDL_SCANCODE_LSHIFT) || key_down(k, SDL_SCANCODE_RSHIFT);
+
+        if (shift != sShiftWas) {
+            sRun = shift;
+            sShiftWas = shift;
+        }
+    }
+
+    /* the crouch: Ctrl (and the pad's L1), with the head's own drop */
+    {
+        PadState pad;
+        int ctrl = key_down(k, SDL_SCANCODE_LCTRL) || key_down(k, SDL_SCANCODE_RCTRL);
+        int pad_crouch = 0, pad_use = 0, pad_back = 0, pad_kick = 0, pad_grip = 0;
+        int pad_status = 0, pad_pause = 0;
+        float pad_index = 0.0f;
+
+        platform_pad(&pad);
+        if (pad.present) {
+            /* the sticks: the left one walks (over the keys when it is off centre), the right one
+             * looks - a snap a push, or a smooth turn, as the options have it - and pitches */
+            if (pad.lx != 0.0f || pad.ly != 0.0f) {
+                sStickX = pad.lx;
+                sStickY = pad.ly;
+            }
+            if (pad.rx > 0.2f || pad.rx < -0.2f) {
+                sRightX = (pad.rx > 0.0f ? -1.0f : 1.0f) * (fabsf(pad.rx) - 0.2f) / 0.8f;
+            } else {
+                sRightX = 0.0f;
+            }
+            sPitch = clampf(sPitch - pad.ry * 2.2f * dt, -VRD_PITCH_MAX, VRD_PITCH_MAX);
+            if (gVrOptions.turn_snap) {
+                float pull = fabsf(sRightX);
+                float deg = clampf(gVrOptions.snap_degrees, 15.0f, 90.0f);
+
+                if (!sSnapArmed && pull < VRD_SNAP_REARM) {
+                    sSnapArmed = 1;
+                }
+                if (sSnapArmed && pull > VRD_SNAP_AT) {
+                    float snap = deg * 3.14159265f / 180.0f;
+
+                    sSnapTurn += (sRightX < 0.0f ? -1.0f : 1.0f) * snap;
+                    sSnapTurn = clampf(sSnapTurn, -2.0f * snap, 2.0f * snap);
+                    sSnapArmed = 0;
+                }
+            } else {
+                sSnapTurn = 0.0f;
+                sSnapArmed = 1;
+            }
+            /* L3 the run's click, R3 a recenter */
+            if (pad.down[SDL_GAMEPAD_BUTTON_LEFT_STICK] && !sRunPadWas) {
+                sRun = !sRun;
+            }
+            sRunPadWas = pad.down[SDL_GAMEPAD_BUTTON_LEFT_STICK];
+            if (pad.down[SDL_GAMEPAD_BUTTON_RIGHT_STICK] && !sRecenterPadWas) {
+                sRecenterReq = 1;
+            }
+            sRecenterPadWas = pad.down[SDL_GAMEPAD_BUTTON_RIGHT_STICK];
+            /* the d-pad: Hewie's gestures (up go / attack, down come) */
+            if (pad.down[SDL_GAMEPAD_BUTTON_DPAD_UP] && !sDpadWas[0]) {
+                sGesture = 0;
+            }
+            if (pad.down[SDL_GAMEPAD_BUTTON_DPAD_DOWN] && !sDpadWas[1]) {
+                sGesture = 1;
+            }
+            sDpadWas[0] = pad.down[SDL_GAMEPAD_BUTTON_DPAD_UP];
+            sDpadWas[1] = pad.down[SDL_GAMEPAD_BUTTON_DPAD_DOWN];
+            /* the buttons (vr.h's numbers) and the triggers */
+            pad_crouch = pad.down[SDL_GAMEPAD_BUTTON_LEFT_SHOULDER];
+            pad_grip = pad.lt >= 0.6f;
+            pad_use = pad.down[SDL_GAMEPAD_BUTTON_SOUTH];
+            pad_back = pad.down[SDL_GAMEPAD_BUTTON_EAST];
+            pad_kick = pad.down[SDL_GAMEPAD_BUTTON_WEST] || pad.rt >= 0.6f;
+            pad_status = pad.down[SDL_GAMEPAD_BUTTON_NORTH] || pad.down[SDL_GAMEPAD_BUTTON_BACK] ||
+                         pad.down[SDL_GAMEPAD_BUTTON_TOUCHPAD];
+            pad_pause = pad.down[SDL_GAMEPAD_BUTTON_START];
+            pad_index = pad.rt;
+        } else {
+            sRightX = 0.0f;
+        }
+
+        sCrouchHeld = ctrl || pad_crouch;
+        if (sCrouchHeld) {
+            sDrop -= VRD_CROUCH_RATE * dt;
+            if (sDrop < -gVrOptions.crouch_on * sEyeH) {
+                sDrop = -gVrOptions.crouch_on * sEyeH;
+            }
+        } else if (sDrop < 0.0f) {
+            sDrop += VRD_CROUCH_RATE * dt;
+            if (sDrop > 0.0f) {
+                sDrop = 0.0f;
+            }
+        }
+
+        /* the buttons (vr.h's numbers): E or the pad's cross use, the left button / R2 the
+         * trigger, G / the right button / L2 the grip, P pause, Y the status screen; in a menu
+         * the left button is use (the panel is aimed at) */
+        pad_note(0, key_down(k, SDL_SCANCODE_E) || (sMenuMode && lmb) || pad_use);
+        pad_note(5, key_down(k, SDL_SCANCODE_E) || (sMenuMode && lmb) || pad_use);
+        pad_note(1, lmb || pad_kick);
+        pad_note(2, sCrouchHeld);
+        pad_note(3, key_down(k, SDL_SCANCODE_G) || rmb || pad_grip);
+        pad_note(4, pad_back);
+        pad_note(6, key_down(k, SDL_SCANCODE_P) || pad_pause);
+        pad_note(7, key_down(k, SDL_SCANCODE_Y) || pad_status);
+        sIndex = lmb ? 1.0f : 0.0f;
+        if (pad_index > sIndex) {
+            sIndex = pad_index;
+        }
+        sGrip = (key_down(k, SDL_SCANCODE_G) || rmb) ? 1.0f : 0.0f;
+    }
+
+    /* R: the play space taken again where the look is now (a headset's recenter) */
+    {
+        int r = key_down(k, SDL_SCANCODE_R);
+
+        if (r && !sRecenterWas) {
+            sRecenterReq = 1;
+        }
+        sRecenterWas = r;
+    }
+
     if (sRecenterReq) {
         sYaw = 0.0f;
         sPitch = 0.0f;
@@ -713,14 +944,6 @@ void vrd_tick(void) {
         sAlignRecenter = 1;
         sScreenSnap = 1;
     }
-    {
-        float target = sCrouchHeld ? -gVrOptions.crouch_on * sEyeH : 0.0f;
-        float step = VRD_CROUCH_RATE / 60.0f;
-
-        if (sDrop < target) {
-            sDrop = sDrop + step > target ? target : sDrop + step;
-        } else if (sDrop > target) {
-            sDrop = sDrop - step < target ? target : sDrop - step;
-        }
-    }
 }
+
+

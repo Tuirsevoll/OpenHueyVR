@@ -3815,6 +3815,7 @@ static struct {
 static void freecam_tick(Engine *e) {
     const bool *k = keys();
     int down = k[SDL_SCANCODE_F3];
+    int desktop = vr_desktop_active();
 
     if (down && !sFree.was_down) {
         sFree.on = !sFree.on;
@@ -3823,6 +3824,9 @@ static void freecam_tick(Engine *e) {
         }
     }
     sFree.was_down = down;
+    /* the desktop VR test: while it is free the camera has the mouse and the head's own input
+     * stands aside (vr_desktop.c); F3 gives the camera back where it was, as always */
+    vr_desktop_freed(desktop && sFree.on);
     if (!sFree.on) {
         return;
     }
@@ -3833,7 +3837,12 @@ static void freecam_tick(Engine *e) {
         float rise = (float)(k[SDL_SCANCODE_PAGEUP] - k[SDL_SCANCODE_PAGEDOWN]) * speed;
         Camera *c = &sFree.cam;
 
-        if (e->input.mouse_buttons & SDL_BUTTON_MASK(3)) {   /* (right button held: look) */
+        if (desktop) {   /* (W A S D too, Space / Ctrl for up and down: the mouse is captured already) */
+            fwd += (float)(k[SDL_SCANCODE_W] - k[SDL_SCANCODE_S]) * speed;
+            side += (float)(k[SDL_SCANCODE_D] - k[SDL_SCANCODE_A]) * speed;
+            rise += (float)(k[SDL_SCANCODE_SPACE] - k[SDL_SCANCODE_LCTRL]) * speed;
+        }
+        if (desktop || (e->input.mouse_buttons & SDL_BUTTON_MASK(3))) {   /* (look: the right button, or the desktop test's capture) */
             c->yaw += 0.005f * e->input.mouse_dx;
             c->pitch -= 0.005f * e->input.mouse_dy * c->up;
             c->pitch = fmaxf(-1.5f, fminf(1.5f, c->pitch));

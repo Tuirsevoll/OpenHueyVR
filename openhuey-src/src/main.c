@@ -48,6 +48,7 @@
 #include "platform/sound.h"
 #include "platform/platform.h"
 #include "platform/vr.h"
+#include "platform/vrlog.h"   /* (the desktop test's debug keys echo to the terminal with $OPENHUEY_VR_LOG) */
 #include "platform/voice.h"
 #include "platform/movie.h"
 #include "platform/gl.h"
@@ -1019,6 +1020,29 @@ static void draw_scene(Engine *e, const Mat4 *proj, const Mat4 *view, Vec3 eye, 
     }
 }
 
+/* ---- the desktop VR test's own line and debug keys (D5; main.c) ---- */
+static int sSeamOutline, sSeamPortal, sSeamTint, sSeamLog, sSeamInfo;
+static char sSeamLine[2][200];   /* (F7: the played room's seam, and the live set) */
+
+/* one line from roomseamless_info / neighbour_info: its newlines as '; ' */
+static void squeeze(char *out, size_t n, const char *in) {
+    size_t i = 0;
+
+    while (*in != 0 && i + 3 < n) {
+        if (*in == '\n' || *in == '\r') {
+            out[i++] = ';';
+            out[i++] = ' ';
+            in++;
+            while (*in == ' ' || *in == '\n' || *in == '\r') {
+                in++;
+            }
+        } else {
+            out[i++] = *in++;
+        }
+    }
+    out[i] = 0;
+}
+
 /* menus, prompts, the console: one layer, in the picture's pixels */
 static void draw_flat(Engine *e) {
     engine_draw_2d(e);   /* scripts' 2D (on-draw hooks) */
@@ -1052,6 +1076,38 @@ static void vr_eye_screenshot(Engine *e, unsigned fbo, int w, int h) {
         forth_printf(e->forth, "screenshot: can't write %s\n", e->screenshot);
     }
     e->screenshot[0] = 0;
+}
+
+/* the desktop VR test's own corner line - and F7's seam and live set under it - drawn straight
+ * into the eye being drawn (not on the room's menu panel), so it is in every picture and every
+ * screenshot. It ends the 2-D pass there (render_end): the caller has the eye's target as the
+ * present one, R.w x R.h its size. */
+static void desktop_hud(Engine *e, int w, int h) {
+    float scale = h >= 900 ? 3.0f : 2.0f;
+    char line[160];
+    char room[16];
+    float eh, es;
+    float y = 14.0f;
+    int i;
+
+    vr_body(&eh, &es);
+    if (e->room.id >= 0) {
+        snprintf(room, sizeof(room), "ST_%03X", e->room.id);
+    } else {
+        snprintf(room, sizeof(room), "----");
+    }
+    snprintf(line, sizeof(line), "DESKTOP VR  %s  eye %.2f m", room, (double)eh);
+    render_text(16.0f, y, scale, 0x8CF0C0FF, line, (int)strlen(line));
+    if (sSeamInfo) {
+        for (i = 0; i < 2; i++) {
+            y += render_line_height(scale);
+
+            if (sSeamLine[i][0] != 0) {
+                render_text(16.0f, y, scale * 0.72f, 0xE0E0A0FF, sSeamLine[i], (int)strlen(sSeamLine[i]));
+            }
+        }
+    }
+    render_end();
 }
 
 static void draw_eye(Engine *e, const Mat4 *proj, const Mat4 *view) {
@@ -1626,6 +1682,9 @@ static void draw_frame(Engine *e) {
                     vp = mat4_mul(proj, head);
                     render_show_stage(render_stage_tex(), &vp, corners);
                 }
+                    if (i == 0 && vr_desktop_active()) {
+                        desktop_hud(e, w, h);   /* (the corner line, straight into the eye) */
+                    }
                     if (i == 0) {
                         platform_mirror(fbo, w, h);
                         vr_eye_screenshot(e, fbo, w, h);
@@ -1908,6 +1967,59 @@ int main(int argc, char **argv) {
             }
         }
         hear_from_her(e);
+        if (vr_desktop_active()) {   /* the desktop test's debug keys (F1-F5, F8, F9, F11, F12 stay the game's) */
+            if (e->input.pressed[SDL_SCANCODE_F6]) {   /* seam-outline */
+                e->input.pressed[SDL_SCANCODE_F6] = false;
+                sSeamOutline = !sSeamOutline;
+                roomseamless_debug(SEAM_DBG_OUTLINE, sSeamOutline);
+                forth_printf(e->forth, "desktop: seam outline %s\n", sSeamOutline ? "on" : "off");
+                VRLOG("desktop: seam outline %d\n", sSeamOutline);
+            }
+            if (e->input.pressed[SDL_SCANCODE_F7]) {   /* seam / neighbour info: the console, and the corner */
+                e->input.pressed[SDL_SCANCODE_F7] = false;
+                sSeamInfo = !sSeamInfo;
+                if (sSeamInfo && e->forth != NULL) {
+                    char buf[4000];
+
+                    roomseamless_info(buf, sizeof(buf));
+                    forth_printf(e->forth, "%s", buf);
+                    roomseamless_neighbour_info(buf, sizeof(buf));
+                    forth_printf(e->forth, "%s", buf);
+                }
+                VRLOG("desktop: seam info %d\n", sSeamInfo);
+            }
+            if (e->input.pressed[SDL_SCANCODE_F10]) {   /* seam-portal; Shift: the tint, Ctrl: the log */
+                const bool *k = SDL_GetKeyboardState(NULL);   /* (the keys as they are: Shift and Ctrl are not actions) */
+                int shift = k != NULL && (k[SDL_SCANCODE_LSHIFT] || k[SDL_SCANCODE_RSHIFT]);
+                int ctrl = k != NULL && (k[SDL_SCANCODE_LCTRL] || k[SDL_SCANCODE_RCTRL]);
+
+                e->input.pressed[SDL_SCANCODE_F10] = false;
+                if (shift) {
+                    sSeamTint = !sSeamTint;
+                    roomseamless_debug(SEAM_DBG_TINT, sSeamTint);
+                    forth_printf(e->forth, "desktop: seam tint %s\n", sSeamTint ? "on" : "off");
+                    VRLOG("desktop: seam tint %d\n", sSeamTint);
+                } else if (ctrl) {
+                    sSeamLog = !sSeamLog;
+                    roomseamless_debug(SEAM_DBG_LOG, sSeamLog);
+                    forth_printf(e->forth, "desktop: seam log %s\n", sSeamLog ? "on" : "off");
+                    VRLOG("desktop: seam log %d\n", sSeamLog);
+                } else {
+                    sSeamPortal = !sSeamPortal;
+                    roomseamless_debug(SEAM_DBG_PORTAL, sSeamPortal);
+                    forth_printf(e->forth, "desktop: seam portal %s\n", sSeamPortal ? "on" : "off");
+                    VRLOG("desktop: seam portal %d\n", sSeamPortal);
+                }
+            }
+            if (sSeamInfo) {   /* (the lines refreshed every frame: the seam moves under her) */
+                char buf[4000];
+
+                roomseamless_info(buf, sizeof(buf));
+                squeeze(sSeamLine[0], sizeof(sSeamLine[0]), buf);
+                roomseamless_neighbour_info(buf, sizeof(buf));
+                squeeze(sSeamLine[1], sizeof(sSeamLine[1]), buf);
+            }
+        }
         if (e->input.pressed[SDL_SCANCODE_GRAVE]) {
             e->console.open = !e->console.open;
             e->input.pressed[SDL_SCANCODE_GRAVE] = false;   /* (taken here, once) */
@@ -1915,6 +2027,9 @@ int main(int argc, char **argv) {
         if (e->console.open != typing) {   /* (opened or shut by ` or by a script: console!) */
             typing = e->console.open;
             platform_text_input(typing);
+            if (vr_desktop_active()) {   /* (the console needs the cursor; the game keeps it) */
+                platform_mouse_capture(!typing);
+            }
         }
         if (e->console.open) {
             console_update(&e->console, &e->input, e->forth);
@@ -1923,7 +2038,7 @@ int main(int argc, char **argv) {
             memset(e->input.pressed, 0, sizeof(e->input.pressed));
             e->input.mouse_dx = e->input.mouse_dy = 0;
         }
-        vr_desktop_tick();   /* (the desktop test's look, buttons and hands: every frame, after the poll) */
+        vr_desktop_tick(&e->input);   /* (the desktop test's look, buttons and hands: every frame, after the poll) */
 
         if (vr_active()) {   /* scripts lay the menus out for the panel, not for one eye */
             e->width = UI_W;

@@ -8,6 +8,7 @@ typedef struct Input {
     const bool *keys;            /* held now, by SDL scancode */
     bool pressed[SDL_SCANCODE_COUNT];   /* went down since the last game tick took them */
     float mouse_dx, mouse_dy;    /* mouse motion since then (pixels) */
+    float mouse_wheel;           /* wheel steps since then (up positive: the desktop test's hand) */
     unsigned mouse_buttons;      /* held now: SDL_BUTTON_MASK(n) */
     char text[64];               /* text typed this frame (UTF-8) */
     int quit;                    /* the window was closed */
@@ -53,6 +54,16 @@ void platform_bindings_reset(void);
 /* the next key pressed bound to action i, as its first (Escape: not); -1 none waited for */
 void platform_bind_next(int i);
 int platform_binding_wanted(void);
+
+/* a gamepad's state for the frame, as the pad itself (the desktop VR test reads this; the flat
+ * game plays the pad as the keyboard instead, pad_poll) */
+typedef struct PadState {
+    int present;                      /* one is open */
+    float lx, ly, rx, ry;             /* sticks: -1..1, right / down positive; the left one dead-zoned */
+    float lt, rt;                     /* triggers: 0..1 */
+    int down[SDL_GAMEPAD_BUTTON_COUNT];   /* held now */
+} PadState;
+void platform_pad(PadState *out);
 
 /* a gamepad's motors: the small one on or off, the large one's strength (0..1); none: nothing */
 void platform_rumble(int small_on, float large);

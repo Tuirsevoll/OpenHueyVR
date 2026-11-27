@@ -49,7 +49,9 @@ float vrd_face_yaw(void);
 
 /* the frame's input. main.c calls it after platform_poll, every frame (a look is a frame's, not a
  * tick's): mouse and pad look, the stick, the buttons, the hand ray, crouch, capture, recenter. */
-void vrd_tick(void);
+void vrd_tick(const Input *in);
+/* the free camera has the camera and the mouse: the head's look, stick and buttons stand aside */
+void vrd_freed(int on);
 
 /* the crouch (story/crouch.fs) and its anchor */
 float vrd_crouch_depth(void);
