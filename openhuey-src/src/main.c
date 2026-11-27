@@ -9,6 +9,7 @@
  *     --mods folder     the folder of mods (instead of mods/ beside the library)
  *     --gl33            OpenGL 3.3's way even where 4.6 is there (the low-power path - gl.h; also
  *                       $OPENHUEY_GL=3.3)
+ *     --flat            the desktop window, no OpenXR session (the game without a headset)
  *     --title           the title even without a window (its tests; else, hidden, a new game at once)
  *     --update          a release updated to the newest build (platform/update.c), then out
  *     --test file.fs    the test file run, headless; its exit status the test's. A quick run: the file
@@ -90,6 +91,7 @@ typedef struct Options {
     const char *mods_folder;       /* --mods DIR: the folder of mods instead of <base>mods/ (the tests' too) */
     int nmods;
     int gl33;           /* --gl33: OpenGL 3.3's way (gl.h) */
+    int flat;           /* --flat: the window, not the headset (no OpenXR session) */
 } Options;
 
 static int parse_options(int argc, char **argv, Options *o) {
@@ -109,6 +111,8 @@ static int parse_options(int argc, char **argv, Options *o) {
             o->import = argv[++i];
         } else if (strcmp(argv[i], "--gl33") == 0) {
             o->gl33 = 1;
+        } else if (strcmp(argv[i], "--flat") == 0) {
+            o->flat = 1;   /* (the desktop window, no OpenXR: to inspect the game without a headset) */
         } else if (strcmp(argv[i], "--title") == 0) {
             o->title = 1;
         } else if (strcmp(argv[i], "--update") == 0) {
@@ -123,7 +127,7 @@ static int parse_options(int argc, char **argv, Options *o) {
             o->test = argv[++i];
             o->hidden = 1;
         } else if (argv[i][0] == '-') {
-            fprintf(stderr, "usage: openhuey [--hidden] [--frames N] [--eval code] [--test file.fs [--full]] [--mod folder|zip] [--mods folder] [--import disc.iso] [--update] [--title] [--gl33] [disc.iso | data folder]\n");
+            fprintf(stderr, "usage: openhuey [--hidden] [--frames N] [--eval code] [--test file.fs [--full]] [--mod folder|zip] [--mods folder] [--import disc.iso] [--update] [--title] [--gl33] [--flat] [disc.iso | data folder]\n");
             return 0;
         } else {
             o->data = argv[i];
@@ -1733,7 +1737,8 @@ int main(int argc, char **argv) {
     if (!platform_open("OpenHuey", 1280, 720, opt.hidden, opt.gl33)) {
         return 1;
     }
-    if (!opt.hidden && opt.test == NULL && !vr_open()) {   /* the picture is the headset; tests stay headless */
+    if (!opt.hidden && opt.test == NULL && !opt.flat && !vr_open()) {   /* the picture is the headset; tests stay
+                                                                          * headless; --flat is the desktop window */
         platform_close();
         return 1;
     }
