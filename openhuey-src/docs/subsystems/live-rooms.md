@@ -265,17 +265,35 @@ L4 may refine this list when the place instance can record deferred beats.
   `cross-done` does the route's bookkeeping (`door-i`, `came-by`, the door state), keeps the
   lead/cry state (no `come-in`, so a door does not look like a new detection), resets the
   after-her clock when he is back in her room and hands him to `come-into-play`; into another
-  drawn neighbour he searches on. A target that is not live, a context that is not his own, or
-  Original mode still take S3's `stop-at-door` or the base game's old path - `--flat` and
-  Original are untouched. A crossing that cannot be converted (no floor, a wall, or the 30-frame
-  timer) stops him on his own side, again with the S3 stop line; nothing is forced.
+  drawn neighbour he searches on. A target that is **not drawn** takes the base game's off-screen
+  door path: `through` changes his owner to that room and lets the off-screen route run (the trace
+  `cross-offscreen`/`cross-offscreen-done` names the old and new owner); he does not stop in the
+  wall or fade out as a figure of the room he left. A live target whose context is not his own
+  still stops at S3's `stop-at-door`; Original mode keeps the base path - `--flat` and Original
+  are untouched. A crossing that cannot be converted (no floor, a wall, or the 30-frame timer)
+  stops him on his own side, again with the S3 stop line; nothing is forced. **No doorway fade**:
+  `doorway_faded` now returns 0 for an actor whose owner room is live at a seamless exit (S1's
+  neighbour exception extended to the played room), so a body crossing a seam is never half-faded
+  and cannot be left half-faded at the door.
+  **The chase's target through the opening**: `live-door-target` retargets a plan whose goal lies
+  beyond a live doorway to a point 4 units inside on the owner floor - even when Fiona's proxy
+  triangle is still valid - and `live-door-exit` names the owner-side exit. `toward-her` plans
+  there, refreshes the after-her clock while she is beyond a door and calls `cross-here` at the
+  path's end, which enters through `through`. When the played room changes while he is live,
+  `room-changed` clears his path and goal, so he re-plans through the new doorway instead of
+  running at the old spot.
+  **Trace**: every crossing logs `live-trace: cross-start|cross-done|cross-offscreen|
+  cross-offscreen-done id= name= owner=ST_... tri= pos=(...) goal=ST_... local=(...) fade=...
+  alpha=... doorway-fade=...`; `cross-start`'s local is the owner-side approach, `cross-done`'s is
+  the converted body place, and `goal` is the room he is crossing into.
   Checked headless (`rooms_test_live_stalker`, `HGA_SEAM_FLAT=1`): the story stalker walks
-  ST_011 exit 1 -> ST_012 (the `inv: cross` line above, from (59.88, 0, -0.48)) and back
-  ST_012 exit 1 -> ST_011 (from (-44.70, 0, 45.50)); the played room stays ST_012, Fiona's body
-  room stays ST_012, he is drawn in each room he ends in, and the S3 non-drawn exit still stops.
-  The room, seam and layout checks are green on the same build. **Sean's checkpoint**: let
-  Debilitas wander through a door between two rooms you can see - no pop, teleport or fade;
-  watch 2 minutes (never scattered or lost); R1-R6.
+  ST_011 exit 1 -> ST_012 (the `inv: cross` line above) and back ST_012 exit 1 -> ST_011; the
+  played room stays ST_012, Fiona's body room stays ST_012, he is drawn in each room he ends in,
+  the chase's plan to the doorway returns a path and `live-door-exit` is the owner-side exit, and
+  every crossing trace shows `fade=0.00`. The room, seam and layout checks are green on the same
+  build. **Sean's checkpoint**: let Debilitas wander through a door between two rooms you can see
+  - no pop, teleport or fade; watch 2 minutes (never scattered or lost); a chase through a
+  doorway; R1-R6.
 
 
 ## Still open
@@ -289,8 +307,9 @@ L4 may refine this list when the place instance can record deferred beats.
 - L5 partitioning the actor frame and message delivery by owner context (S3 is the narrow case:
   only the story stalker's tick, never its messages or the other actors).
 - L6 stalker/figure story-state guards.
-- L7 cross-room paths and two-segment senses (S4 walks a body to its own side of the opening;
-  the chase's doorway target is S5).
+- L7 cross-room paths and two-segment senses. **S4's part is in**: a live body's path is retargeted
+  to the owner side of a live doorway (`live-door-target`/`live-door-exit`) and `toward-her`
+  crosses there; the two-segment senses and the rest of the chase crossing are S5.
 - L8 `live_body_cross`: **S4 (done)** for a body's own step through a live doorway - converted in
   its owner frame, logged `inv: cross`, never a swap. The old off-screen doorway/exit teleports
   remain for rooms that are not drawn, Original mode and Hewie (L9).

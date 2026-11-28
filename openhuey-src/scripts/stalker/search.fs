@@ -156,17 +156,21 @@ defer out-of-reach ( -- went? )   ' false is out-of-reach   \ (no way to her on 
 defer at-a-ladder? ( -- flag )   ' false is at-a-ladder?   \ (his ladder action - stalker/ladder.fs)
 defer leave-at-random ( -- )   ' noop is leave-at-random   \ (out by an exit at random: stalker/doorway.fs)
 defer out-cancelled ( -- )   ' noop is out-cancelled      \ (his way out given up: stalker/doorway.fs)
+defer cross-here ( -- crossed? )   ' false is cross-here   \ (S4: at a live doorway to her room: stalker/travel.fs)
 : toward-her ( -- )
     -1 step-t +!  step-t @ 0> if  exit  then  30 step-t !
     round-to-her if  exit  then
-    fiona body-tri dup 0< if  drop exit  then
-    fiona body-at plan 0> 0= if   \ (none: round by a ladder - Pursuer_WalkToGoal; else he stands, not walking on the spot)
+    fiona body-tri fiona body-at plan 0> 0= if
         out-of-reach 0= if  still-anim play  then  exit
     then
+    live-door-exit 0>= if  played-room goal-room !  after-t  then
     \ (there by his way left - the walkable point nearest her, Debilitas_HeadForFiona's Npc_NearestWalkable: within
     \ 10 of it he stands, Pursuer_BehaviourRun's +0x1590 - not by how far she is: hidden under a bed there is no
     \ way to her at all, and he walked on against it)
-    way-left 10e f<  d-fiona f@ 15e f< d-fiona f@ f0< 0= and  or if  still-anim play  my-path path-clear  else  mode-walk play  then
+    way-left 10e f<  d-fiona f@ 15e f< d-fiona f@ f0< 0= and  or if
+        cross-here if  exit  then
+        still-anim play  my-path path-clear
+    else  mode-walk play  then
     her-unseen @  d-fiona f@ 10e f<  d-fiona f@ f0< 0= and and  my-mode @ after-her = and if  0 mode-t !  then ;   \ (there, and she's not: Pursuer_BehaviourRun)
 : chase-step ( -- )   \ (the step while after her)
     my-path path-left? if  walk-stride drop  else  fiona body-at turn-rate turn-to fdrop  then

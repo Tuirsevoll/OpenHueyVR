@@ -202,6 +202,17 @@ int roomseamless_live_door_stop(int exit);
  * a live doorway of that room. The scripts walk the body through this line; the C tick converts
  * it once the step's segment crosses the opening (see live_body_cross_tick). */
 int roomseamless_live_door_line(int exit, Vec3 *centre, Vec3 *normal, float *halfwidth);
+/* S4/S5: when a path target is outside the context room (Fiona is through a live doorway), the
+ * owner room's path is retargeted to a point four units inside that doorway on the owner's side;
+ * 1 and the point updated in place, the doorway's owner-side exit kept for the script. A tri >= 0
+ * or no context leaves the target as it is. */
+int roomseamless_live_door_target(int tri, Vec3 *v);
+/* the owner-side exit the last `live-door-target` retargeted to, or -1 */
+int roomseamless_live_door_exit(void);
+/* S4 diagnostics on a crossing: owner, tri, place, the script's goal (room + local point), the
+ * doorway fade it is drawn with, its alpha and its own doorway-fade flag. */
+void roomseamless_live_trace_cross(const char *event, int goal_room, Vec3 goal, float fade,
+                                   float alpha, int fade_flag);
 /* Forth body reads: convert a body into the active live room; never write the real body */
 int roomseamless_live_body_proxy(int id, HBody *out);
 void roomseamless_live_probe(int id);

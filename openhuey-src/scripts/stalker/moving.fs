@@ -157,7 +157,10 @@ $FF constant no-turn
 \ Npc_NearestWalkable - none: no way)
 create plan-to /vec allot
 : plan ( tri v -- n )
-    {: tri v :}  tri v plan-to self body-mask walkable dup 0< if  drop 0 exit  then  {: t :}
+    {: tri v :}
+    tri v live-door-target {: target :}
+    target 0< if  0 exit  then   \ (no target and no live doorway: no way)
+    target v plan-to self body-mask walkable dup 0< if  drop 0 exit  then  {: t :}
     my-path self body-tri my-at t plan-to self body-mask path-plan-curved ;
 : way-left ( F: -- d )  my-path path-left? if  my-path my-at path-rest  else  0e  then ;
 \ Npc_WalkPathStride: the point a stride on; well off his heading (45 degrees, with 4 or more

@@ -633,10 +633,10 @@ float doorway_faded(const Engine *e, const Actor *a) {
         if (area == 0xFFFF || !area_inside(&e->room, area, a->pos)) {
             continue;
         }
-        /* S1: a figure of a drawn neighbour behind a seamless doorway is not faded - the opening's
-         * own clip is what hides it, and the fade would eat it just where it is looked at. Original
-         * mode and a loading door keep the fade as it was. */
-        if (roomseamless_room_neighbour(owner) && roomseamless_exit(exit)) {
+        /* S1/S4: an actor of a live room behind a seamless doorway is not faded - the opening's
+         * own clip is what hides a figure, and a body crossing a seam must never be half-faded.
+         * Original mode, a room that is not live and a loading door keep the fade as it was. */
+        if (roomseamless_live_room(owner) && roomseamless_exit(exit)) {
             return 0.0f;
         }
         if (exit_spot(&e->room, &e->world, exit, 0, &out) < 0 || exit_spot(&e->room, &e->world, exit, 1, &in) < 0 ||

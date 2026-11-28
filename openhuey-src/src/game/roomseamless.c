@@ -155,6 +155,7 @@ typedef struct LiveStep {
 static LiveStep sLiveStep[HACTOR_MAX];
 static long sCrossTick[HACTOR_MAX];   /* (S4: the tick a body's owner last changed by its own step) */
 static int sCrossTo[HACTOR_MAX];
+static int sDoorTargetExit = -1;      /* (S4/S5: the doorway the last live plan retargeted to) */
 /* I5 swap log: the actors within two rooms of Fiona before a played-room change, and the same
  * actors after it (flushed after the frame's messages, when she has been placed). */
 #define SWAP_LOG_MAX HACTOR_MAX
@@ -1828,6 +1829,7 @@ void roomseamless_reset(void) {
     memset(sLiveStep, 0, sizeof(sLiveStep));       /* (S4: no step is remembered across a new game) */
     memset(sCrossTick, 0, sizeof(sCrossTick));
     memset(sCrossTo, 0, sizeof(sCrossTo));
+    sDoorTargetExit = -1;
     memset(sTraceSkip, 0, sizeof(sTraceSkip));
     memset(sTraceLastRoom, 0xFF, sizeof(sTraceLastRoom));   /* (-1: a fresh first place) */
     for (i = 0; i < FOLLOW_MAX; i++) {
@@ -3291,6 +3293,60 @@ int roomseamless_live_door_line(int exit, Vec3 *centre, Vec3 *normal, float *hal
         }
     }
     return 0;
+}
+
+
+int roomseamless_live_door_target(int tri, Vec3 *v) {
+    int k;
+
+    sDoorTargetExit = -1;   /* (a fresh plan; set again only if this one retargets) */
+    if (v == NULL || sCtxDepth == 0 || sCtxRoom == NULL || sCtxRoom->id == sCtxPlayed) {
+        return tri;
+    }
+    for (k = 0; k < sActN; k++) {
+        Vec3 c, n, q;
+        float half, h;
+        int at;
+
+        if (sAct[k].other != sCtxRoom->id || !sAct[k].t_ok) {
+            continue;
+        }
+        if (!roomseamless_live_door_line(sAct[k].other_exit, &c, &n, &half)) {
+            continue;
+        }
+        if (vec3_dot(vec3_sub(*v, c), n) <= 0.0f) {
+            continue;   /* (the target is not through this doorway) */
+        }
+        q = vec3_sub(c, vec3_scale(n, 4.0f));   /* (four units inside, on the owner's side) */
+        at = navmesh_find(&gEngine.room.nav, q, 8.0f, &h);
+        if (at < 0) {
+            continue;
+        }
+        q.y = h;
+        *v = q;
+        sDoorTargetExit = sAct[k].other_exit;
+        return at;
+    }
+    return tri;
+}
+
+int roomseamless_live_door_exit(void) {
+    return sDoorTargetExit;
+}
+
+void roomseamless_live_trace_cross(const char *event, int goal_room, Vec3 goal, float fade,
+                                   float alpha, int fade_flag) {
+    int id = hactor_self();
+    HBody *b = id >= 0 ? hactor_body(id) : NULL;
+    const char *name = id >= 0 ? hactor_name(id) : "engine";
+
+    slog("live-trace: %s id=%d name=%s owner=ST_%03X tri=%d pos=(%.2f %.2f %.2f) goal=ST_%03X "
+         "local=(%.2f %.2f %.2f) fade=%.2f alpha=%.2f doorway-fade=%d\n",
+         event != NULL ? event : "?", id, name != NULL ? name : "?",
+         b != NULL && b->has ? b->room : -1, b != NULL && b->has ? b->tri : -1,
+         b != NULL && b->has ? b->pos[0] : 0.0f, b != NULL && b->has ? b->pos[1] : 0.0f,
+         b != NULL && b->has ? b->pos[2] : 0.0f, goal_room, goal.x, goal.y, goal.z, fade, alpha,
+         fade_flag);
 }
 
 

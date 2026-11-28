@@ -238,7 +238,16 @@ defer to-door-on-entry ( exit -- )   ' drop is to-door-on-entry
 create cross-spot /vec allot
 : crossing-now? ( -- flag )  crossing @ 0<> ;
 ' crossing-now? is crossing?
+: cross-say ( addr len -- )   \ (S4 trace: owner, target, fade)
+    goal-room @
+    my-model @ actor act.doorway-fade l@
+    goal-at vec@
+    my-model @ doorway-faded
+    my-model @ actor act.alpha sf@
+    live-trace-cross ;
 : cross-done ( -- )
+    my-at vec@ goal-at vec!
+    s" cross-done" cross-say
     0 crossing !
     door-passed
     cross-exit-to @ came-by !
@@ -297,8 +306,9 @@ create cross-spot /vec allot
     mode-walk play  ['] cross-walking step! ;
 : cross-start ( e room' exit' -- )
     cross-exit-to !  cross-room !  cross-exit !
+    cross-room @ goal-room !
     -1 crossing !  0 cross-t !
-    cross-go ;
+    cross-go  s" cross-start" cross-say ;
 : live-cross-room? ( room' -- flag )
     {: r :}
     r room-live?
@@ -310,10 +320,15 @@ create cross-spot /vec allot
     if  e room' exit' cross-start exit  then
 
     room' 0>=  room' my-room <>  and  no-go-while-live?  and if
-        e stop-at-door exit   \ (his own room is live: no go-through, no swap)
+        room' room-live? if  e stop-at-door exit  then
+    then
+    room' 0>=  room' my-room <>  and  room' room-live? 0=  and  my-room room-live?  and if
+        room' goal-room !
+        s" cross-offscreen" cross-say
     then
     room' 0< if  my-room e room-exit-door avoid-door  goal-room @ route! drop  exit  then
     door-passed  exit' came-by !  room' body-room!  -1 body-tri!
+    s" cross-offscreen-done" cross-say
     1 door-i +!  -1 making-for !  0 knock-t !
     my-room room-id = if  enter-her-room exit  then
     route-over? if
@@ -323,6 +338,11 @@ create cross-spot /vec allot
         exit
     then
     next-door door-exit making-for !  stretch to-door f! ;
+
+: live-cross-here ( -- crossed? )
+    live-door-exit dup 0< if  drop false exit  then
+    through true ;
+' live-cross-here is cross-here
 
 \ ---- a knock at a shut door into her room (Pursuer_KnockAtDoor: a sound by his kit's knocks -
 \ Debilitas $28 or $23 -, bank 7, at the door on her side), then 60..120 frames' wait - longer
@@ -525,8 +545,8 @@ create fs-a /vec allot  create fs-b /vec allot
 : room-changed ( room -- )
     in-game @ 0= if  drop exit  then
     my-room = if
-        was-live @ if  exit  then   \ (S3/I3: he was ticking in this room; keep his place)
+        was-live @ if  my-path path-clear  -1 goal-tri !  exit  then
         back-on-floor exit
     then
-    live-owner? if  exit  then   \ (S3: his room is still drawn beside the played one)
+    live-owner? if  my-path path-clear  -1 goal-tri !  exit  then
     gone-from-view ;
