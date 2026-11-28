@@ -1086,6 +1086,12 @@ $FF constant no-track
 : object-hide ( obj -- )  0 1 object ;
 : object-show ( obj -- )  0 0 object ;
 : object-reset ( obj -- )  4 0 object ;   \ (shown, back as it was set: PlacedObject_ToDef)
+: object-follows ( obj slot -- )   \ (S2: its animation's phase is that figure's own, read every tick -
+    \ the object keeps no clock of its own, so a cutscene's hold, a room's swap, an unload or a
+    \ snapshot restore cannot put it out of step with the pose it belongs to)
+    {: obj slot :}  obj 6 slot story.base:slot-actor @ object ;
+: object-own ( obj -- )  {: obj :}  obj 6 -1 object ;   \ (its own clock again)
+
 : object+! ( addr len off F: d -- )  {: a n off F: d :}  a n placed-here? 0= if  exit  then  a n off placed-f@ d f+  a n off placed-f! ;
 $28 constant place-z
 : morph ( a b addr len F: t -- )   \ (a morph object: its frames a and b shown, blended by t 0..1)

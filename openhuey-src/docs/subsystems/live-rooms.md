@@ -153,6 +153,43 @@ L4 may refine this list when the place instance can record deferred beats.
   before the placement - FFFF there is expected.
   A room never entered still has no figures at all: its own script spawns and places them, and
   nothing is run for a neighbour to make one.
+- **S2 - the figures live**: a neighbour's figures animate. Nothing in the seamless layer advances,
+  resets or re-times them: `engine_tick` runs `actor_advance` over every loaded actor before the
+  behaviours' frame (`bind_engine.c`, the tick's order), so a figure whose room is only *drawn* beside
+  the played one keeps its motion going at one frame a tick (traced: her O_DNL/DNL_200 `frame` +1.000
+  a tick over 800 ticks, `dt=1` throughout, across the leave and the return, no doubling and no gap).
+  What *did* jump was the room's own re-issue: entering a room runs its place's `came-in`, and the
+  kitchen's `at-the-stove` asks for her animation again (`figure-play` -> `on hold-anim` -> `pose-in`
+  -> `motion-play`), which starts a motion from its first frame - correct for a fresh load, a visible
+  skip for a figure kept from beside the room (traced: `before frame=12.00` -> frame 0 on the entry
+  tick; leaving issues nothing, which is why only entry jumped). Both figure behaviours now keep a
+  motion that is already playing and has not ended: `stalker.fs`'s `pose-in` (its figures) and
+  `cast.fs`'s `on hold-anim` (cast figures) compare `motion@` with the animation asked for and skip
+  `motion-play` when they match, so the frame runs on (traced after: 11 -> 12 -> 13 across the swap,
+  and the crow's `before frame=57.00` restart gone). A finished one-shot still plays again from its
+  first frame. The pose, place and `visible` are still S1's (the re-issue itself is harmless: the body
+  is placed at the same spot and `figure-placed` only speaks when the owner room changes), and when
+  the room really drops out and stops being drawn the C side hides the actor as before
+  (`neighbour: daniella hidden as ST_012 stops being drawn`).
+  **And their props live with them**: a prop that moves with a figure's pose keeps *no animation
+  clock at all*. `object-follows ( obj slot )` (`story.kit`) binds a placed object to the figure in a
+  scene slot (op 6 of `placed`, `Placed.follow`); from then on its frame is *read* from that figure's
+  own motion - its phase (`frame / motion frames`) scaled to the object's track - in the tick
+  (`placed_tick`, so its place and turn are right for anything that reads them) **and at the moment
+  it is drawn** (`placed_pose_drawn`, used by `placed_draw`). The draw-time read is what makes a
+  cutscene harmless: while a scene holds the room's tick the actors go on, and a follower is still
+  drawn at the figure's current pose. The kitchen's `at-the-stove` says `ladle daniella-slot
+  object-follows`; since no frame of the object's own is used, a cutscene's hold, a swap, an
+  unload/reload or a snapshot restore has nothing to leave behind (the snapshot carries the binding,
+  not a phase). Checked headless: with its stored frame forced to 7/50 and held, and again with the
+  room's tick held (`pause!`), its drawn pose stayed exactly hers (rot -0.1,2.4,-0.2, pos
+  14.40,11.98,21.64 at phase 0.96); after two rooms away and back the binding is set again by the
+  room's `came-in` and the pose is hers again (phase 0.36, `frame=18/50`). `.placed-pose ( addr len )`
+  prints an object's drawn pose and what it follows.
+  **Objects with a clock of their own** keep one: `placed_anim` still restarts a fresh or stopped
+  track, but one already running goes on (the same animation asked for, its keys loaded and not
+  held), so a room's `came-in` re-issuing it does not jump it back. A kept room's objects are stepped
+  by `room_tick(&sNb[i])` (`neighbours_update`, the `neighbour-objects` option), one frame a tick.
 
 ## Still open
 

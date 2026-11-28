@@ -189,7 +189,13 @@ $1300 constant gesture-anims
 \ shown; held there (+0xE0, +0xE2) till started afresh
 : pose-in ( anim flags blend -- )
     {: a fl bl :}  -1 posed !  -1 script-held !  0 hidden !
-    my-model @ a has-motion? if  a anim !  my-model @ a bl fl motion-play  then ;
+    my-model @ a has-motion? if  a anim !   \ (S2: the entry of a room re-issues its figure's animation;
+        \ one already playing goes on from where it is - else the frame jumps back to the start, which
+        \ is what a seamless return showed. Not ended: a one-shot is played again from its first frame)
+        my-model @ motion@ a =  my-model @ motion-done? 0=  and 0= if
+            my-model @ a bl fl motion-play
+        then
+    then ;
 \ held by a script (+0xE0: Progress_CharsFrame runs his Pursuer_Think, not his own frame): his
 \ senses, the story's move his step (stalker/scripted.fs), his head, footsteps, his model - no
 \ modes, no behaviour, no frame of his own; on the triangle a move takes him to, done

@@ -262,6 +262,8 @@ void placed_load(PlacedSet *s, const uint8_t *defs, size_t defs_size, const uint
         memset(p, 0, sizeof(*p));
         p->shown = 1;   /* (drawn until a script hides it: the original's +0 starts 0) */
         p->alpha = 1.0f;
+        p->anim_id = -1;
+        p->follow = -1;
         memcpy(p->name, def, 15);
         p->kind = i < counts[0] ? 0 : i < counts[0] + counts[1] ? 1 : i < counts[0] + counts[1] + counts[2] ? 2 : 3;
         p->def_rot = p->rot = vec3(rdf(def + 0x10), rdf(def + 0x14), rdf(def + 0x18));
@@ -307,9 +309,25 @@ Placed *placed_named(PlacedSet *s, const char *name) {
     return NULL;
 }
 
+static float (*sFollowPhase)(int actor);   /* (S2: a following object's phase, from a figure) */
+
+void placed_follow_source(float (*phase_of)(int actor)) {
+    sFollowPhase = phase_of;
+}
+
 void placed_anim(PlacedSet *s, Placed *p, int id, int loop) {
     uint32_t n, j;
 
+    /* S2: the same animation asked for again while it is still running goes on from where it is.
+     * A room re-issues its objects' animations on every entry (`came-in`: the kitchen's ladle), and
+     * an object of a room kept beside the played one has been going on all along - restarting it
+     * would put it out of step with the figure whose own animation was kept. A fresh object, a
+     * stopped one (`object` op 3) or one held at a frame (`placed_frame_set`) starts afresh. */
+    if (p->anim_id == id && p->keys != NULL && !p->paused) {
+        p->loop = loop;
+        return;
+    }
+    p->anim_id = id;
     p->loop = loop;
     p->keys = NULL;
     p->frames = 0;
@@ -456,6 +474,7 @@ void placed_tick(PlacedSet *s) {
     for (i = 0; i < s->n; i++) {
         Placed *p = &s->p[i];
         Vec3 v;
+        int follows = 0;
 
         if (p->kind == 1 || p->kind == 3) {   /* (a morph: the frames the rooms' commands set) */
             int a = (int)p->words[0x74 / 4], b = (int)p->words[0x78 / 4];
@@ -467,7 +486,22 @@ void placed_tick(PlacedSet *s) {
             }
         }
 
-        if (p->keys == NULL || p->frames <= 0 || p->paused) {
+        /* S2: an object that follows a figure takes its phase from that figure's own motion, read
+         * here every tick: no frame of its own is advanced, kept or restored, so a cutscene's hold,
+         * a room's swap, an unload or a snapshot restore cannot put it out of step with the pose it
+         * belongs to (the kitchen's ladle and Daniella's stirring) */
+        if (p->follow >= 0 && sFollowPhase != NULL && p->frames > 0) {
+            float ph = sFollowPhase(p->follow);
+
+            if (ph >= 0.0f) {
+                int f = (int)(ph * (float)p->frames);
+
+                p->frame = f < p->frames ? f : p->frames - 1;
+                p->paused = 0;   /* (a scene's hold or a restore does not stop it following) */
+                follows = 1;
+            }
+        }
+        if (p->keys == NULL || p->frames <= 0 || (p->paused && !follows)) {
             continue;
         }
         if (p->format == 7) {   /* (Track_Sample: the turn, then the place) */
@@ -485,7 +519,7 @@ void placed_tick(PlacedSet *s) {
                 p->rot = v;
             }
         }
-        if (++p->frame >= p->frames) {
+        if (!follows && ++p->frame >= p->frames) {   /* (a follower takes its frame from above: its own clock does not run) */
             if (p->loop) {
                 p->frame = 0;
             } else {
@@ -496,20 +530,44 @@ void placed_tick(PlacedSet *s) {
     }
 }
 
-/* scaled, turned about X, then Y, then Z, then placed (obj_mvp) */
-Mat4 placed_world(const Placed *p) {
-    float cx = cosf(p->rot.x), sx = sinf(p->rot.x), cy = cosf(p->rot.y), sy = sinf(p->rot.y);
-    float cz = cosf(p->rot.z), sz = sinf(p->rot.z);
+/* scaled, turned about X, then Y, then Z, then placed (obj_mvp), at a given pose */
+static Mat4 placed_world_at(const Placed *p, Vec3 rot, Vec3 pos) {
+    float cx = cosf(rot.x), sx = sinf(rot.x), cy = cosf(rot.y), sy = sinf(rot.y);
+    float cz = cosf(rot.z), sz = sinf(rot.z);
     Mat4 rx = mat4_identity(), ry = mat4_identity(), rz = mat4_identity(), t = mat4_identity(), sc = mat4_identity();
 
     rx.m[5] = cx;  rx.m[6] = sx;  rx.m[9] = -sx;  rx.m[10] = cx;
     ry.m[0] = cy;  ry.m[2] = -sy; ry.m[8] = sy;   ry.m[10] = cy;
     rz.m[0] = cz;  rz.m[1] = sz;  rz.m[4] = -sz;  rz.m[5] = cz;
     sc.m[0] = sc.m[5] = sc.m[10] = p->scale;
-    t.m[12] = p->pos.x;
-    t.m[13] = p->pos.y;
-    t.m[14] = p->pos.z;
+    t.m[12] = pos.x;
+    t.m[13] = pos.y;
+    t.m[14] = pos.z;
     return mat4_mul(t, mat4_mul(rz, mat4_mul(ry, mat4_mul(rx, sc))));
+}
+
+/* S2: an object's pose as it is drawn. A following object takes its frame from the figure's own
+ * motion at the moment it is drawn - not from the room's tick, which a cutscene holds while the
+ * actors go on - so the ladle and the hands that hold it are one pose, always. */
+void placed_pose_drawn(const Placed *p, Vec3 *rot, Vec3 *pos) {
+    *rot = p->rot;
+    *pos = p->pos;
+    if (p->follow >= 0 && sFollowPhase != NULL && p->keys != NULL && p->frames > 0) {
+        float ph = sFollowPhase(p->follow);
+
+        if (ph >= 0.0f) {
+            float fr = ph * (float)p->frames;
+
+            if (fr > (float)(p->frames - 1)) {
+                fr = (float)(p->frames - 1);
+            }
+            placed_pose_at(p, fr, rot, pos);
+        }
+    }
+}
+
+Mat4 placed_world(const Placed *p) {
+    return placed_world_at(p, p->rot, p->pos);
 }
 
 /* its renderer layer by its name (PlacedObject_Draw): "g_..." $26, "a_..." $19, others 1. A door
@@ -531,7 +589,11 @@ void placed_draw(PlacedSet *s, const Mat4 *view_proj, const GpuTexture *textures
         Placed *p = &s->p[i];
 
         if (p->shown && p->mesh.nd > 0 && placed_layer(p) == layer) {
-            Mat4 mvp = mat4_mul(*view_proj, placed_world(p));
+            Vec3 rot, pos;
+            Mat4 mvp;
+
+            placed_pose_drawn(p, &rot, &pos);
+            mvp = mat4_mul(*view_proj, placed_world_at(p, rot, pos));
 
             render_mesh_alpha_solid(p->alpha);   /* (a spot's part seen through: its own 0.5, not its texture's) */
             render_mesh(&p->gpu, &mvp, p->mesh.d, p->mesh.nd, textures, ntextures, kAll);

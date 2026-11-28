@@ -431,7 +431,13 @@ behaviour figure
       cell>f mv-yaw f!  cells>xyz mv-at vec!
       mv-b !  mv-a !  start-move ;
   on hold-anim ( anim flags blend -- )   \ (as asked: a take-off at once, not over its motion table's fade)
-      {: a fl bl :}  model @ a has-motion? if  a anim !  model @ a bl fl motion-play  then
+      {: a fl bl :}  model @ a has-motion? if  a anim !   \ (S2: one already playing goes on from where it
+          \ is - a figure kept beside the played room is re-posed as its room is entered again, and a
+          \ re-issued animation that restarted would jump back to its first frame; a finished one plays again)
+          model @ motion@ a =  model @ motion-done? 0=  and 0= if
+              model @ a bl fl motion-play
+          then
+      then
       done  ['] root-move act ! ;
   on animal-go ( sound x z -- )  {: sound x z :}  sound x cell>f z cell>f animal-go ;   \ (the rooms' commands: the rabbits)
   on stalker-doing ( room mode sub cond hp hp-max kind alert came -- )

@@ -1111,6 +1111,7 @@ typedef struct NbPlacedState {
     Vec3 rot, pos;
     int frame;
     int has_keys;
+    int follow;                 /* S2: the figure whose animation it follows (-1 none), kept with it */
     uint32_t words[0x80 / 4];
     int morph_a, morph_b;
     float morph_t;
@@ -1703,6 +1704,10 @@ static void neighbours_update(Engine *e) {
             sNb[i].id = -1;
         }
     }
+    /* S2: a room kept beside the played one keeps living - its objects and doors step in
+     * `room_tick` below (a hanging thing swings, the ladle turns in step with the hands), and a
+     * room's script re-issues its objects' animations on entry: `placed_anim` keeps a track that is
+     * already running, so entering does not put the ladle out of step with the figure. */
     if (e->ticks < sNbNextLoad) {
         return;   /* (a load is about 4 ms: not in the tick of a crossing, and one at a time) */
     }
@@ -1833,6 +1838,7 @@ void roomseamless_room_state_save(const Room *r) {
         s->pos = p->pos;
         s->frame = p->frame;
         s->has_keys = p->keys != NULL;
+        s->follow = p->follow;
         memcpy(s->words, p->words, sizeof(s->words));
         s->morph_a = p->morph_a;
         s->morph_b = p->morph_b;
@@ -1900,6 +1906,7 @@ void roomseamless_room_state_restore(Room *r) {
         p->rot = s->rot;
         p->pos = s->pos;
         p->frame = s->frame;
+        p->follow = s->follow;   /* (S2: it follows again after a free and a restore, as it did before) */
         memcpy(p->words, s->words, sizeof(p->words));
         p->morph_a = s->morph_a - 1;   /* (force placed_tick to rebuild the morph this tick) */
         p->morph_b = s->morph_b;

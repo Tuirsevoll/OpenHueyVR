@@ -54,7 +54,8 @@ the-vase 0 frees-floor  the-vase $209 noise-from  the-vase vase-sound room-bank 
     daniella-kind cast-model dup 0< if  2drop exit  then  swap if  story.base:daniella-one  else  false false story.base:daniella-parts  then ;
 : at-the-stove ( -- )
     daniella-slot figure-on  false her-hands  daniella-slot $9000 1 0 figure-play
-    daniella-slot $2A 14.85e 17.65e floor-at 0e figure-at ;
+    daniella-slot $2A 14.85e 17.65e floor-at 0e figure-at
+    ladle daniella-slot object-follows ;   \ (S2: the ladle turns with her own animation - it keeps no clock of its own)
 : smoke-on ( -- )  effects:smoke-puffs smoke-fx effect! ;
 
 \ ---- as she comes in ----

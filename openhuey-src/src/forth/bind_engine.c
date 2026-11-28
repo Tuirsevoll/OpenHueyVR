@@ -1644,7 +1644,8 @@ PRIM(p_area_in) {   /* ( area -- flag ) ( F: x y z -- ) */
 PRIM(p_placed_op) {   /* ( addr len op arg -- ) the room's object by name: 0 hidden or not (arg: the
                          * original's +0 byte - PlacedObjects_Draw draws only while it is 0), 1 / 2
                          * animation arg once / looped, 3 animation stopped, 4 shown and back as defined,
-                         * 5 its place and turn now kept as its defined ones (arg unused) */
+                         * 5 its place and turn now kept as its defined ones (arg unused), 6 its
+                         * animation's phase follows that figure - arg: its actor id (-1: none) */
     Cell arg = POP(), op = POP(), n = POP(), a = POP();
     char name[32];
     Placed *p;
@@ -1666,6 +1667,7 @@ PRIM(p_placed_op) {   /* ( addr len op arg -- ) the room's object by name: 0 hid
     case 3:
         p->keys = NULL;
         p->frames = p->frame = 0;
+        p->anim_id = -1;
         break;
     case 4:
         p->shown = 1;
@@ -1675,6 +1677,9 @@ PRIM(p_placed_op) {   /* ( addr len op arg -- ) the room's object by name: 0 hid
     case 5:
         p->def_rot = p->rot;
         p->def_pos = p->pos;
+        break;
+    case 6:
+        p->follow = (int)arg;   /* (S2: its phase is that figure's, read every tick) */
         break;
     }
 }
@@ -4989,8 +4994,48 @@ int bind_engine_reset_wanted(void) {
     return r;
 }
 
+/* S2: a following object's phase in the figure's own motion (0..1; below 0: no figure, no motion).
+ * Read by placed.c every tick, so the object has no clock of its own to drift or to be saved. */
+static float s2_follow_phase(int actor) {
+    int model = roomseamless_actor_model(actor);
+    const Actor *a;
+    int frames;
+
+    if (model < 0 || model >= MAX_ACTORS) {
+        return -1.0f;
+    }
+    a = &gEngine.actors[model];
+    if (!a->used) {
+        return -1.0f;
+    }
+    frames = model_motion_frames(&a->model, a->motion);
+    if (frames <= 0) {
+        return -1.0f;
+    }
+    return a->frame / (float)frames;
+}
+
+PRIM(p_placed_pose) {   /* ( addr len -- ) the pose it is drawn in: its own, or the one its figure's
+                         * motion gives it this very moment (S2: an object that follows a figure) */
+    Cell n = POP(), a = POP();
+    char name[32];
+    Placed *p;
+    Vec3 rot, pos;
+
+    snprintf(name, sizeof(name), "%.*s", (int)n, (const char *)a);
+    p = placed_named(&gEngine.room.placed, name);
+    if (p == NULL) {
+        return;
+    }
+    placed_pose_drawn(p, &rot, &pos);
+    fprintf(stderr, "placed %s: follow=%d frame=%d/%d paused=%d rot=%.1f,%.1f,%.1f pos=%.2f,%.2f,%.2f\n",
+            name, p->follow, p->frame, p->frames, p->paused, (double)rot.x, (double)rot.y, (double)rot.z,
+            (double)pos.x, (double)pos.y, (double)pos.z);
+}
+
 void bind_engine(Forth *f) {
     hactor_set_body_proxy(roomseamless_live_body_proxy);   /* (live-room body reads only) */
+    placed_follow_source(s2_follow_phase);
     Vocab *saved = forth_current(f), *engine = forth_vocab(f, "engine");
     static const struct {
         const char *name;
@@ -5011,7 +5056,7 @@ void bind_engine(Forth *f) {
         {".director", p_cam_info, "( -- )"}, {"area-in?", p_area_in, "( area -- flag ) ( F: x y z -- )"}, {"nav-path", p_nav_path, "( from to -- n ) ( F: ax ay az bx by bz -- )"}, {"v-slide", p_v_slide, "( v tri mask -- tri' | -1 ) ( F: dx dz -- )"}, {"v-nav-move", p_v_nav_move, "( v mask -- tri ) ( F: dx dz -- )"}, {"v-walk", p_v_walk, "( tri a b mask -- tri' )"}, {"can-walk-between?", p_can_walk_between, "( ta a tb b mask -- flag )"}, {"v-wall", p_v_wall, "( tri a b mask -- flag ) ( F: -- F: yaw )"}, {"nav-links", p_nav_links, "( -- n )"}, {"nav-next", p_nav_next, "( tri k -- tri' )"}, {"nav-link-tri", p_nav_link_tri, "( i side -- tri )"}, {"nav-link-yaw", p_nav_link_yaw, "( i side -- ) ( F: -- F: yaw )"}, {"nav-link-spot", p_nav_link_spot, "( i side -- ) ( F: -- F: x y z )"}, {"nav-link-at?", p_nav_link_at, "( v i -- flag )"}, {"nav-link-side", p_nav_link_side, "( v tri i -- side )"}, {"nav-link-front", p_nav_link_front, "( i side -- tri ) ( F: ox oz -- F: x y z )"}, {"v-free", p_v_free, "( tri v mask -- ) ( F: yaw dist -- F: free )"},
         {"v-path", p_v_path, "( from a to b mask -- n )"}, {"v-path-curved", p_v_path_curved, "( from a to b mask -- n )"}, {"v-tri", p_v_tri, "( v -- tri )"}, {"nav-floor", p_nav_floor, "( -- found ) ( F: x y z -- F: y' )"}, {"v-tri-in", p_v_tri_in, "( v mask -- tri )"}, {"v-tri-placed", p_v_tri_placed, "( v mask -- tri )"}, {"vec!", p_vec_store, "( v -- ) ( F: x y z -- )"}, {"vec@", p_vec_fetch, "( v -- ) ( F: -- F: x y z )"}, {"vec-copy", p_vec_copy, "( dst src -- )"},
         {"vec-dist", p_vec_dist, "( a b -- ) ( F: -- F: d )"}, {"vec-dist-xz", p_vec_dist_xz, "( a b -- ) ( F: -- F: d )"}, {"vec-heading", p_vec_heading, "( a b -- ) ( F: -- F: yaw )"}, {"vec-ahead", p_vec_ahead, "( dst src -- ) ( F: yaw d -- )"},
-        {"angle-wrap", p_angle_wrap, "( F: a -- F: a' )"}, {"nav-walk", p_nav_walk, "( from -- tri ) ( F: ax ay az bx by bz -- F: reach )"}, {"nav-crosses?", p_nav_crosses, "( tri a b mask -- flag )"}, {"nav-path-point", p_nav_path_point, "( i -- ) ( F: -- F: x y z )"}, {"placed-op", p_placed_op, "( addr len op arg -- )"}, {"placed-frame!", p_placed_frame_store, "( addr len frame -- )"}, {"placed-frame@", p_placed_frame_fetch, "( addr len -- frame )"}, {"placed-at", p_placed_at, "( addr len -- ) ( F: x y z -- )"}, {"placed-f@", p_placed_f_fetch, "( addr len off -- ) ( F: -- F: v )"}, {"placed-f!", p_placed_f_store, "( addr len off -- ) ( F: v -- )"}, {"placed-l@", p_placed_l_fetch, "( addr len off -- n )"}, {"placed-l!", p_placed_l_store, "( n addr len off -- )"}, {"placed-here?", p_placed_here, "( addr len -- flag )"}, {"placed-shown?", p_placed_shown, "( addr len -- flag )"}, {"nav-square-step", p_nav_square_step, "( a b -- a' b' ok? ) ( F: dx dz -- )"}, {"obstacles-reset", p_obstacles_reset, "( -- )"}, {"obstacle-placed?", p_obstacle_placed, "( i -- flag )"}, {"obstacle-make", p_obstacle_make, "( i kind a b -- ok? )"}, {"obstacle-stop", p_obstacle_stop, "( i -- )"}, {"obstacle-square", p_obstacle_square, "( i -- a b )"}, {"obstacle-at", p_obstacle_at, "( i -- ) ( F: -- F: x y z )"}, {"obstacle-middle", p_obstacle_middle, "( i -- ) ( F: -- F: x y z )"}, {"obstacles-ring-mask", p_obstacles_ring_mask, "( tri -- bits )"}, {"obstacle-on-square?", p_obstacle_on_square, "( i tri -- flag )"}, {"obstacle-can-push?", p_obstacle_can_push, "( i tris n -- flag ) ( F: dx dz -- )"}, {"obstacle-push", p_obstacle_push, "( i -- ) ( F: dx dz -- )"}, {"obstacle-step", p_obstacle_step, "( i -- scrape? )"}, {"obstacle-moved", p_obstacle_moved, "( i -- )"}, {".placed", p_placed_list, "( -- )"}, {"door-swing", p_door_swing, "( exit at-once -- ) ( F: degrees -- )"}, {"door-shades", p_door_shades, "( -- n )"}, {"door-shade", p_door_shade, "( i -- exit light ) ( F: -- F: alpha )"}, {"light-blocker", p_light_blocker, "( F: x0 y0 z0 x1 y1 z1 x2 y2 z2 x3 y3 z3 -- )"}, {"light-blockers", p_light_blockers, "( -- n )"}, {"light-blocked?", p_light_blocked, "( light -- flag ) ( F: x y z -- )"}, {"room-door-at", p_door_at, "( exit -- flag ) ( F: -- F: x y z )"}, {"door-user-spot", p_door_user_spot, "( exit anim -- tri ) ( F: -- F: x y z yaw )"},
+        {"angle-wrap", p_angle_wrap, "( F: a -- F: a' )"}, {"nav-walk", p_nav_walk, "( from -- tri ) ( F: ax ay az bx by bz -- F: reach )"}, {"nav-crosses?", p_nav_crosses, "( tri a b mask -- flag )"}, {"nav-path-point", p_nav_path_point, "( i -- ) ( F: -- F: x y z )"}, {".placed-pose", p_placed_pose, "( addr len -- )"}, {"placed-op", p_placed_op, "( addr len op arg -- )"}, {"placed-frame!", p_placed_frame_store, "( addr len frame -- )"}, {"placed-frame@", p_placed_frame_fetch, "( addr len -- frame )"}, {"placed-at", p_placed_at, "( addr len -- ) ( F: x y z -- )"}, {"placed-f@", p_placed_f_fetch, "( addr len off -- ) ( F: -- F: v )"}, {"placed-f!", p_placed_f_store, "( addr len off -- ) ( F: v -- )"}, {"placed-l@", p_placed_l_fetch, "( addr len off -- n )"}, {"placed-l!", p_placed_l_store, "( n addr len off -- )"}, {"placed-here?", p_placed_here, "( addr len -- flag )"}, {"placed-shown?", p_placed_shown, "( addr len -- flag )"}, {"nav-square-step", p_nav_square_step, "( a b -- a' b' ok? ) ( F: dx dz -- )"}, {"obstacles-reset", p_obstacles_reset, "( -- )"}, {"obstacle-placed?", p_obstacle_placed, "( i -- flag )"}, {"obstacle-make", p_obstacle_make, "( i kind a b -- ok? )"}, {"obstacle-stop", p_obstacle_stop, "( i -- )"}, {"obstacle-square", p_obstacle_square, "( i -- a b )"}, {"obstacle-at", p_obstacle_at, "( i -- ) ( F: -- F: x y z )"}, {"obstacle-middle", p_obstacle_middle, "( i -- ) ( F: -- F: x y z )"}, {"obstacles-ring-mask", p_obstacles_ring_mask, "( tri -- bits )"}, {"obstacle-on-square?", p_obstacle_on_square, "( i tri -- flag )"}, {"obstacle-can-push?", p_obstacle_can_push, "( i tris n -- flag ) ( F: dx dz -- )"}, {"obstacle-push", p_obstacle_push, "( i -- ) ( F: dx dz -- )"}, {"obstacle-step", p_obstacle_step, "( i -- scrape? )"}, {"obstacle-moved", p_obstacle_moved, "( i -- )"}, {".placed", p_placed_list, "( -- )"}, {"door-swing", p_door_swing, "( exit at-once -- ) ( F: degrees -- )"}, {"door-shades", p_door_shades, "( -- n )"}, {"door-shade", p_door_shade, "( i -- exit light ) ( F: -- F: alpha )"}, {"light-blocker", p_light_blocker, "( F: x0 y0 z0 x1 y1 z1 x2 y2 z2 x3 y3 z3 -- )"}, {"light-blockers", p_light_blockers, "( -- n )"}, {"light-blocked?", p_light_blocked, "( light -- flag ) ( F: x y z -- )"}, {"room-door-at", p_door_at, "( exit -- flag ) ( F: -- F: x y z )"}, {"door-user-spot", p_door_user_spot, "( exit anim -- tri ) ( F: -- F: x y z yaw )"},
         {"door-anim", p_door_anim, "( exit anim -- flag )"}, {"door-side", p_door_side, "( exit -- side ) ( F: x y z -- )"}, {"door-near?", p_door_near, "( exit -- flag ) ( F: x y z -- )"}, {"door-in-area?", p_door_in_area, "( exit kind -- flag ) ( F: x y z -- )"}, {"walkable", p_walkable, "( tri v out mask -- tri' )"},
         {"door-animating?", p_door_animating, "( exit -- flag )"}, {"door-on-side?", p_door_on_side, "( exit side tri -- flag )"}, {"door-side-flags", p_door_side_flags, "( exit side flags set? -- )"}, {"door-passage", p_door_passage, "( exit open? locks -- )"}, {"door-move", p_door_move, "( exit open? slam? -- )"}, {"door-burst", p_door_burst, "( exit positive? -- )"}, {"door-set-opened", p_door_set_opened, "( exit open? -- ok? )"}, {"game-tick", p_game_tick, "( -- )"}, {"door-events", p_door_events, "( exit -- sound how settled )"}, {"door-here?", p_door_present, "( exit -- flag )"}, {"door-closing?", p_door_closing, "( exit -- flag )"}, {"door-turn", p_door_turn, "( exit -- ) ( F: -- F: a )"}, {"door-poses-clear", p_door_poses_clear, "( -- )"}, {"screen-face", p_screen_face, "( -- )"}, {"door-angle", p_door_angle, "( exit -- ) ( F: -- F: degrees )"}, {"area-middle", p_area_middle, "( area -- flag ) ( F: -- F: x y z )"}, {"to-screen", p_to_screen, "( -- flag ) ( F: x y z -- F: sx sy )"}, {"placed-count", p_placed_count, "( -- n )"}, {"placed-info", p_placed_info, "( i -- addr len shown ) ( F: -- F: x y z )"}, {".placed-anims", p_placed_anims, "( -- )"}, {"placed-draws", p_placed_draws, "( i -- layer mask? )"}, {"area-count", p_area_count, "( -- n )"}, {"area-kind", p_area_kind, "( area -- kind )"}, {"area-corner", p_area_corner, "( area k -- flag ) ( F: -- F: x y z )"}, {"area-cross", p_area_cross, "( area -- n ) ( F: px py pz x y z -- )"}, {"exit-area", p_exit_area, "( exit -- area )"}, {"movie-open", p_movie_open, "( addr len -- flag )"}, {"movie-status", p_movie_status, "( -- n )"},
         {"movie-frame", p_movie_frame, "( -- n )"}, {"cutscene-load", p_cs_start, "( addr len -- flag )"}, {"cutscene-run", p_cs_run, "( -- )"}, {"cutscene-go", p_cs_go, "( -- )"},

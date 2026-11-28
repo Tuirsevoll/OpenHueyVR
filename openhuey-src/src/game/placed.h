@@ -32,6 +32,14 @@ typedef struct Placed {
      * place - xyz floats), frames */
     const uint8_t *keys;
     int format, frames, frame;
+    int anim_id;                /* the animation asked for last (-1: none): one asked for again while it
+                                 * is still running goes on (S2: a room re-issues its objects' animations
+                                 * on every entry, and a kept room's objects must not jump back) */
+    int follow;                 /* S2: the actor whose model's animation this object's phase is read
+                                 * from every tick (-1: its own clock). A prop that moves with a figure's
+                                 * pose - the kitchen's ladle with Daniella's stirring - keeps nothing of
+                                 * its own: no frame is stored, so a cutscene's hold, a swap, an unload
+                                 * or a snapshot restore cannot put it out of step. */
     int paused;                 /* held at `frame` by hand (placed_frame_set): the track stays, not advancing */
     int hiding_leaf;            /* a hiding spot's door: a hand may turn it (vrspots.c) */
     float alpha;                /* drawn faded (1 as it is; 0.5 a hiding door seen through) */
@@ -69,6 +77,14 @@ void placed_pose_at(const Placed *p, float frame, Vec3 *rot, Vec3 *pos);
 /* the same, by hand, held there: `rot` / `pos` set, the rounded frame stored (placed-frame@ reads
  * it) and `paused` set, as placed_frame_set does - the track stays loaded */
 void placed_frame_set_f(PlacedSet *s, Placed *p, float frame);
+/* S2: where a following object's phase comes from - a figure's own motion, 0..1 (below 0: not
+ * there, so the object keeps what it has). The game sets it once (bind_engine.c), so placed.c
+ * needs to know nothing of actors. */
+void placed_follow_source(float (*phase_of)(int actor));
+
+/* S2: the pose an object is drawn in: its own, or the one its figure's motion gives it at this very
+ * moment (a follower has no frame of its own to be saved, restored or left behind). */
+void placed_pose_drawn(const Placed *p, Vec3 *rot, Vec3 *pos);
 /* a tick: the animations step (PlacedObject_Animate) */
 void placed_tick(PlacedSet *s);
 /* a morph's model: the start its frames step from (+0x60, s32, the vector the rigid kind adds as
