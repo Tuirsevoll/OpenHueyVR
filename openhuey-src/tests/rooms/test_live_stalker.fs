@@ -107,10 +107,12 @@ T{ game:debilitas body-room  drawn?  [: played? ;] his -> castle-1f-6 -1 -1 }T
 testing her handover while he is crossing the same doorway: one owner change, he stays drawn
 [: 1 through ;] his
 1 seamless-go
-60 run-frames
+castle-b1-1 1200 until-room
+1 run-frames
+hold-him
+[: pose ;] his
 T{ room-id -> castle-b1-1 }T
 T{ game:debilitas body-room -> castle-b1-1 }T
-1 run-frames
 hold-him
 [: pose ;] his
 check-drawn

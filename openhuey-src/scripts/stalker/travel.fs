@@ -279,7 +279,9 @@ create cross-spot /vec allot
     goal-at vec@
     live-cross-state ;
 : cross-done ( -- )
+    my-mode @ after-her =  sees-fiona @  or  lead @ pull-fiona =  or {: chase :}
     cross-read-reset
+    chase if  after-her mode!  then
     my-at vec@ goal-at vec!
     s" cross-done" cross-say
     0 crossing !
