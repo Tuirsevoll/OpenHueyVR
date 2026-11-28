@@ -227,11 +227,11 @@ defer to-door-on-entry ( exit -- )   ' drop is to-door-on-entry
 \ blow's hold (+0x14D0), the growl after a stumble (+0x16F5), unshaken (+0x16F7), a stop's wait (+0x1798)
 : door-passed ( -- )
     0 took !  0 by-her !  0 hold-off !  -1 cry !  0 growl-after !  0 unshaken !  0 stop-wait !
-    0 crossing !  0 cross-t !  0 cross-epoch !  0 seam-came !  0 seam-floor-t !
+    0 crossing !  0 cross-t !  0 cross-epoch !  0 seam-came !  0 seam-floor-t !  0 cross-trace-t !
     freeze-t @ if  0 freeze-t !  unfrozen  then ;
 : stop-at-door ( exit -- )   \ S3: his room is live and his way led out: stand on its side of the door
     {: e :}
-    0 crossing !  0 cross-t !  0 cross-epoch !  0 seam-came !  0 seam-floor-t !
+    0 crossing !  0 cross-t !  0 cross-epoch !  0 seam-came !  0 seam-floor-t !  0 cross-trace-t !
     e live-door-stop drop
     live-quiet? if
         room-id e room-exit-leads drop  room-id swap seam-between? 0= if
@@ -264,13 +264,29 @@ create cross-spot /vec allot
     my-model @ doorway-faded
     my-model @ actor act.alpha sf@
     live-trace-cross ;
+: cross-read-reset ( -- )   \ S4: no cached Fiona distance or old room path once the owner changes
+    my-path path-clear  -1 goal-tri !  -1 making-for !  0e to-door f!
+    0e 0e 0e goal-at vec!  -1e d-fiona f!  0 sees-fiona ! ;
+: cross-state-trace ( -- )   \ S4: owner, the Fiona the AI reads, its distance, mode and path target
+    my-room
+    fiona body-room
+    fiona body-tri
+    my-mode @
+    goal-room @
+    fiona body-at vec@
+    fiona body-at my-at vec-dist
+    fiona foot-dist
+    goal-at vec@
+    live-cross-state ;
 : cross-done ( -- )
+    cross-read-reset
     my-at vec@ goal-at vec!
     s" cross-done" cross-say
     0 crossing !
     door-passed
     -1 seam-came !
     120 seam-floor-t !
+    90 cross-trace-t !
     cross-exit-to @ came-by !
     1 door-i +!
     -1 making-for !  0 knock-t !  0 entering !  0 barging !  0 out-going !  0 wandering-out !
@@ -342,7 +358,7 @@ create cross-spot /vec allot
 : cross-start ( e room' exit' -- )
     cross-exit-to !  cross-room !  cross-exit !
     cross-room @ goal-room !
-    -1 crossing !  0 cross-t !  0 seam-came !  0 seam-floor-t !
+    -1 crossing !  0 cross-t !  0 seam-came !  0 seam-floor-t !  0 cross-trace-t !
     room-epoch cross-epoch !
     cross-go  s" cross-start" cross-say ;
 : live-cross-room? ( room' -- flag )
@@ -582,6 +598,8 @@ create fs-a /vec allot  create fs-b /vec allot
     placed-anywhere  come-into-play ;
 : room-changed ( room -- )
     in-game @ 0= if  drop exit  then
+    cross-read-reset
+    seam-came @ if  90 cross-trace-t !  then
     my-room = if
         was-live @ if  my-path path-clear  -1 goal-tri !  exit  then
         back-on-floor exit

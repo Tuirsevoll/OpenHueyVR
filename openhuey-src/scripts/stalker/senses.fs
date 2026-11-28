@@ -23,7 +23,11 @@ USING: engine game-state actors messages common facts flag-names paths vectors s
     who self body-mask straight? if  my-at who body-at vec-dist exit  then
     probe-path self body-tri my-at who body-tri who body-at self body-mask path-plan 0> if
         probe-path my-at path-rest
-    else  -1e  then ;
+    else
+        \ in a live seamless room the converted read is authoritative: a path that cannot cross
+        \ the doorway must not leave him seeing her as unreachable forever
+        seamless-on? self body-room room-live? and if  my-at who body-at vec-dist  else  -1e  then
+    then ;
 
 \ ---- sight: within his range and half an angle either side of where he looks, and nothing
 \ in the way - to its middle, or to one of 9 points round its far side (its radius out, 22.5
@@ -71,8 +75,13 @@ create round-pt /vec allot
     self body-room room-id <> if
         -1e d-fiona f!  -1e d-hewie f!  0 sees-fiona !  0 sees-hewie !  exit
     then
-    sense-turn @ if  fiona foot-dist d-fiona f!  else  hewie foot-dist d-hewie f!  then
-    sense-turn @ 0= sense-turn !
+    seamless-on? self body-room room-live? and if
+        fiona foot-dist d-fiona f!
+        hewie foot-dist d-hewie f!
+    else
+        sense-turn @ if  fiona foot-dist d-fiona f!  else  hewie foot-dist d-hewie f!  then
+        sense-turn @ 0= sense-turn !
+    then
     self body-yaw head-yaw f@ f+ angle-wrap view-heading f!   \ (his head's turn added: Npc_WhoAround; stalker/head.fs)
     fiona here? if  fiona-in-reach?  else  false  then  sees-fiona !
     hewie here? if  hewie-in-reach?  else  false  then  sees-hewie ! ;

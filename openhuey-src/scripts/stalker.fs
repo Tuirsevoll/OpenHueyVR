@@ -425,6 +425,9 @@ variable was-room   \ (the body's room before a placement: what the owner log co
     in-game @ in-cast @ and if  tell-doing  loaded @ if  status  then  exit  then
     in-game @ still-held @ panic-starting state-flag? or and if  tell-doing  loaded @ if  status  then  exit  then
     in-game @ if  script-held @ 0= if  swept-by-door  then  frame  script-held @ 0= if  own-frame @ ?dup if  execute  then  then  tell-doing  then
+    in-game @ cross-trace-t @ 0> and if
+        cross-state-trace  -1 cross-trace-t +!
+    then
     figure? self body? and  in-game @ 0= and if  posed @ if  posed-frame  else  pose  then  then
     loaded @ if  status  then ;
 : owner-room-tick? ( -- flag )   \ (S3: his own room is drawn beside the played one)

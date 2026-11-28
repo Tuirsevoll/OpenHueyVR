@@ -211,6 +211,10 @@ int roomseamless_live_door_line(int exit, Vec3 *centre, Vec3 *normal, float *hal
  * the latter. */
 int roomseamless_on(void);
 int roomseamless_seam_between(int from, int to);
+/* S4 post-crossing trace: owner, the Fiona place the AI read (and her real place), the distance,
+ * its mode, and the current path target, one line a frame. */
+void roomseamless_live_trace_state(int owner, int read_room, int read_tri, Vec3 read, float dist,
+                                   float ai_dist, int mode, int goal_room, Vec3 target);
 /* S4: put a body on the triangle its seam crossing gave it: clamp x/z into that triangle and set
  * its floor height there. 1 if it moved. */
 int roomseamless_seam_floor(void);

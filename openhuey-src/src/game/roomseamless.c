@@ -1388,14 +1388,11 @@ static int pair_matrix(const SeamlessPair *p, int from_is_a, int from_room, int 
     return roomlayout_between(from_room, to_room, T);
 }
 
-/* 1 if `from` and `to` are the two sides of a seam pair the layer can hand over between. The
- * base-game door placements ask this before putting a body at an exit spot: on a seam doorway the
- * body reaches the next room on foot instead. 0 in Original mode. */
-int roomseamless_seam_between(int from, int to) {
+/* the pair matrix from `from` to `to`, whether or not that seam is in the active set now */
+static int seam_transform_between(int from, int to, Mat4 *T) {
     int i, a, b;
-    Mat4 T;
 
-    if (!seam_on() || from < 0 || to < 0 || from == to) {
+    if (!seam_on() || from < 0 || to < 0 || from == to || T == NULL) {
         return 0;
     }
     a = base_of(from);
@@ -1408,13 +1405,22 @@ int roomseamless_seam_between(int from, int to) {
         const SeamlessPair *p = &sPair[i];
 
         if (p->a == a && p->b == b) {
-            return pair_matrix(p, 1, from, to, &T);
+            return pair_matrix(p, 1, from, to, T);
         }
         if (p->b == a && p->a == b) {
-            return pair_matrix(p, 0, from, to, &T);
+            return pair_matrix(p, 0, from, to, T);
         }
     }
     return 0;
+}
+
+/* 1 if `from` and `to` are the two sides of a seam pair the layer can hand over between. The
+ * base-game door placements ask this before putting a body at an exit spot: on a seam doorway the
+ * body reaches the next room on foot instead. 0 in Original mode. */
+int roomseamless_seam_between(int from, int to) {
+    Mat4 T;
+
+    return seam_transform_between(from, to, &T);
 }
 
 int roomseamless_on(void) {
@@ -3214,6 +3220,10 @@ int roomseamless_live_ctx_enter(int id) {
                 }
             }
             if (!ok) {
+                Mat4 t;
+                ok = seam_transform_between(pb->room, r->id, &t);
+            }
+            if (!ok) {
                 if (sCtxRefusedRoom != id || gEngine.ticks - sCtxRefusedAt >= 150) {
                     sCtxRefusedRoom = id;
                     sCtxRefusedAt = gEngine.ticks;
@@ -3633,6 +3643,22 @@ int roomseamless_seam_floor(void) {
     return 1;
 }
 
+void roomseamless_live_trace_state(int owner, int read_room, int read_tri, Vec3 read, float dist,
+                                   float ai_dist, int mode, int goal_room, Vec3 target) {
+    HBody *pb = hactor_body(gCamDir.player);
+    HBody *me = hactor_self() >= 0 ? hactor_body(hactor_self()) : NULL;
+
+    slog("live-cross-state: frame=%ld id=%d name=%s owner=ST_%03X read_room=ST_%03X "
+         "read_tri=%d read=(%.2f %.2f %.2f) real_room=ST_%03X real=(%.2f %.2f %.2f) "
+         "dist=%.2f ai_dist=%.2f mode=%d goal_room=ST_%03X target=(%.2f %.2f %.2f) "
+         "played=ST_%03X ctx=%d body_tri=%d\n",
+         (long)gEngine.ticks, hactor_self(), hactor_name(hactor_self()), owner, read_room,
+         read_tri, read.x, read.y, read.z, pb != NULL && pb->has ? pb->room : -1,
+         pb != NULL && pb->has ? pb->pos[0] : 0.0f, pb != NULL && pb->has ? pb->pos[1] : 0.0f,
+         pb != NULL && pb->has ? pb->pos[2] : 0.0f, dist, ai_dist, mode, goal_room, target.x,
+         target.y, target.z, gEngine.room.id, sCtxDepth, me != NULL && me->has ? me->tri : -1);
+}
+
 int roomseamless_live_leg_tri(void) {
     int id = hactor_self();
     HBody *b = id >= 0 ? hactor_body(id) : NULL;
@@ -3774,6 +3800,11 @@ int roomseamless_live_body_proxy(int id, HBody *out) {
             }
         }
     }
+    /* the room can be live while this doorway is not in the active set yet (the neighbour gap
+     * after a crossing): use the pair's own matrix, never the body's stale room frame */
+    if (seam_transform_between(b->room, sCtxRoom->id, &t)) {
+        goto converted;
+    }
     return 0;
 converted:
     p = mat4_point(&t, vec3(b->pos[0], b->pos[1], b->pos[2]));
@@ -3782,6 +3813,9 @@ converted:
     out->pos[0] = p.x;
     out->pos[1] = p.y;
     out->pos[2] = p.z;
+    /* the triangle belongs to the body's own room: a read in the owner room needs the owner
+     * room's triangle under the converted point, never the old room's index */
+    out->tri = navmesh_find(&sCtxRoom->nav, p, 8.0f, &h);
     out->yaw = turn_yaw(&t, b->yaw);
     if (b->has_head) {
         head = mat4_point(&t, vec3(b->head[0], b->head[1], b->head[2]));

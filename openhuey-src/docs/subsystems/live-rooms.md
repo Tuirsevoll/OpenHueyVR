@@ -326,6 +326,16 @@ L4 may refine this list when the place instance can record deferred beats.
   Hewie; C's `roomseamless_hewie_here` converts him with the handover matrix. The swap log now
   names that move `Hewie came with the handover (S4)` instead of `UNEXPECTED`, so it is no longer
   counted as an unexplained local-position change.
+  **The Fiona read after a crossing**: the live body proxy converts not only the room and position
+  but the nav triangle too (`navmesh_find` under the converted point in the owner room); the old
+  room's triangle index was being used against the owner room's mesh, so the chase's path planning
+  saw her as unreachable and the AI stood still. In a live seamless room `foot-dist` falls back to
+  the converted direct distance when the path cannot cross the doorway, and `senses` measures both
+  Fiona and Hewie every frame instead of alternating. `cross-read-reset` clears the path, goal,
+  target, Fiona distance and sight flag on a crossing or player room change, then the normal
+  `come-into-play`/search re-plans it. `live-cross-state` logs, for 90 frames after each crossing,
+  the owner, the Fiona place the AI read (room, triangle, local), her real place, both distances,
+  the AI mode and the current path target.
   **Trace**: every crossing logs `live-trace: cross-start|cross-done|cross-offscreen|
   cross-offscreen-done id= name= owner=ST_... tri= pos=(...) goal=ST_... local=(...) fade=...
   alpha=... doorway-fade=...`; `cross-start`'s local is the owner-side approach, `cross-done`'s is
