@@ -3651,12 +3651,13 @@ void roomseamless_live_trace_state(int owner, int read_room, int read_tri, Vec3 
     slog("live-cross-state: frame=%ld id=%d name=%s owner=ST_%03X read_room=ST_%03X "
          "read_tri=%d read=(%.2f %.2f %.2f) real_room=ST_%03X real=(%.2f %.2f %.2f) "
          "dist=%.2f ai_dist=%.2f mode=%d goal_room=ST_%03X target=(%.2f %.2f %.2f) "
-         "played=ST_%03X ctx=%d body_tri=%d\n",
+         "played=ST_%03X ctx=%d pending=%d body_tri=%d\n",
          (long)gEngine.ticks, hactor_self(), hactor_name(hactor_self()), owner, read_room,
          read_tri, read.x, read.y, read.z, pb != NULL && pb->has ? pb->room : -1,
          pb != NULL && pb->has ? pb->pos[0] : 0.0f, pb != NULL && pb->has ? pb->pos[1] : 0.0f,
          pb != NULL && pb->has ? pb->pos[2] : 0.0f, dist, ai_dist, mode, goal_room, target.x,
-         target.y, target.z, gEngine.room.id, sCtxDepth, me != NULL && me->has ? me->tri : -1);
+         target.y, target.z, gEngine.room.id, sCtxDepth, sPending,
+         me != NULL && me->has ? me->tri : -1);
 }
 
 int roomseamless_live_leg_tri(void) {
@@ -3816,6 +3817,20 @@ converted:
     /* the triangle belongs to the body's own room: a read in the owner room needs the owner
      * room's triangle under the converted point, never the old room's index */
     out->tri = navmesh_find(&sCtxRoom->nav, p, 8.0f, &h);
+    if (out->tri < 0) {
+        /* the doorway's black-box/void has no floor on the owner side: use the nearest owner
+         * floor as the read-only place, so the chase does not lose her at the threshold */
+        Vec3 c = navmesh_nearest(&sCtxRoom->nav, p);
+
+        out->tri = navmesh_find(&sCtxRoom->nav, c, 8.0f, &h);
+        if (out->tri >= 0) {
+            p = c;
+            p.y = h;
+            out->pos[0] = p.x;
+            out->pos[1] = p.y;
+            out->pos[2] = p.z;
+        }
+    }
     out->yaw = turn_yaw(&t, b->yaw);
     if (b->has_head) {
         head = mat4_point(&t, vec3(b->head[0], b->head[1], b->head[2]));

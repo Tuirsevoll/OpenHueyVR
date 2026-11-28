@@ -227,11 +227,11 @@ defer to-door-on-entry ( exit -- )   ' drop is to-door-on-entry
 \ blow's hold (+0x14D0), the growl after a stumble (+0x16F5), unshaken (+0x16F7), a stop's wait (+0x1798)
 : door-passed ( -- )
     0 took !  0 by-her !  0 hold-off !  -1 cry !  0 growl-after !  0 unshaken !  0 stop-wait !
-    0 crossing !  0 cross-t !  0 cross-epoch !  0 seam-came !  0 seam-floor-t !  0 cross-trace-t !
+    0 crossing !  0 cross-t !  0 cross-epoch !  0 seam-came !  0 seam-floor-t !  0 cross-trace-t !  0 repath-her !
     freeze-t @ if  0 freeze-t !  unfrozen  then ;
 : stop-at-door ( exit -- )   \ S3: his room is live and his way led out: stand on its side of the door
     {: e :}
-    0 crossing !  0 cross-t !  0 cross-epoch !  0 seam-came !  0 seam-floor-t !  0 cross-trace-t !
+    0 crossing !  0 cross-t !  0 cross-epoch !  0 seam-came !  0 seam-floor-t !  0 cross-trace-t !  0 repath-her !
     e live-door-stop drop
     live-quiet? if
         room-id e room-exit-leads drop  room-id swap seam-between? 0= if
@@ -601,8 +601,16 @@ create fs-a /vec allot  create fs-b /vec allot
     cross-read-reset
     seam-came @ if  90 cross-trace-t !  then
     my-room = if
-        was-live @ if  my-path path-clear  -1 goal-tri !  exit  then
+        was-live @ if
+            my-path path-clear  -1 goal-tri !
+            my-mode @ after-her = if  -1 repath-her !  then
+            exit
+        then
         back-on-floor exit
     then
-    live-owner? if  my-path path-clear  -1 goal-tri !  exit  then
+    live-owner? if
+        my-path path-clear  -1 goal-tri !
+        my-mode @ after-her = if  -1 repath-her !  then
+        exit
+    then
     gone-from-view ;

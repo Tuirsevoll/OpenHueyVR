@@ -424,6 +424,9 @@ variable was-room   \ (the body's room before a placement: what the owner log co
     my-model @ scene-has?  dup 0=  in-cast @ and if  0 hidden !  then  in-cast !
     in-game @ in-cast @ and if  tell-doing  loaded @ if  status  then  exit  then
     in-game @ still-held @ panic-starting state-flag? or and if  tell-doing  loaded @ if  status  then  exit  then
+    in-game @ repath-her @ 0<> and if
+        0 repath-her !  ['] chase-start step!
+    then
     in-game @ if  script-held @ 0= if  swept-by-door  then  frame  script-held @ 0= if  own-frame @ ?dup if  execute  then  then  tell-doing  then
     in-game @ cross-trace-t @ 0> and if
         cross-state-trace  -1 cross-trace-t +!
