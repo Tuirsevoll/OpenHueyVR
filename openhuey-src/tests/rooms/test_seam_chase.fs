@@ -63,11 +63,14 @@ variable put-ctx
     e -10e inside-of drop  spot vec@ face-deg f@ tp-facing
     40 run-frames  room-id r = 0= if  e -1 -90e door-swing  r 30 run-frames  then
     room-id r = 0= if  e seamless-go drop  r 150 run-frames  then ;
-: setup-pair ( -- )
-    castle-1f-15 room!  20 run-frames
+: setup-pair-at ( p ep q eq -- )
+    {: p ep q eq :}
+    p room!  20 run-frames
     s" fiona" actor-named body-tri debug:debilitas-tri  3 run-frames
-    2 castle-1f-16 go-through  40 run-frames
-    0 -1 -90e door-swing  2 run-frames ;
+    ep q go-through  40 run-frames
+    eq -1 -90e door-swing  2 run-frames ;
+: setup-pair ( -- )
+    castle-1f-15 2 castle-1f-16 0 setup-pair-at ;
 
 \ ---- the reproduction ----
 variable attack-picked
@@ -109,10 +112,48 @@ variable attack-picked
 
     [:
         ." seam chase result: real-body=" self body-room-real . ." fiona-real=" fiona body-room-real .
+
         ." d=" d-fiona f@ f. ." sees=" sees-fiona @ . ." mode=" my-mode @ .
         ." chasing=" chasing? . ." attack-picked=" attack-picked @ . cr
     ;] ctx-run
     attack-picked @ 0= if  s" S4: no attack was picked after the crossings" t-fail  then ;
+
+fvariable max-jump  fvariable prev-x  fvariable prev-z  variable prev-room
+: snap-pos ( -- )  game:debilitas body-pos {: F: x y z :}  x prev-x f!  z prev-z f! ;
+: sample-jump ( -- )
+    game:debilitas body-room prev-room @ <> if  snap-pos  prev-room !  exit  then
+    game:debilitas body-pos {: F: x y z :}
+    x prev-x f@ f- fdup f*  z prev-z f@ f- fdup f*  f+ fsqrt
+    max-jump f@ fmax max-jump f!
+    x prev-x f!  z prev-z f! ;
+: s5-detect ( p ep q eq -- )
+    {: p ep q eq :}
+    1 #tests +!
+    free-play
+    p ep q eq setup-pair-at
+    p live-ctx-enter if  ep -1 -90e door-swing  ep -1 door-set-opened drop  live-ctx-leave  then
+    eq 5e place-her 0= if  s" S5: no floor for Fiona" t-fail  exit  then
+    p ep 5e put-him 0= if  s" S5: no floor for him" t-fail  exit  then
+    [: -1 live-detect-on !  0 noticed !  0 cries !
+       stalkers-blind state-flag-clear
+       waiting-about mode!  ['] walking step! ;] ctx-run
+
+
+    0e max-jump f!
+    snap-pos  game:debilitas body-room prev-room !
+    900 0 do
+        sample-jump
+        game:debilitas body-room q = if  leave  then
+        1 run-frames
+    loop
+    game:debilitas body-room q <> if  s" S5: he never crossed after detection" t-fail  exit  then
+    120 0 do
+        [: chasing? ;] ctx-run if  leave  then
+        1 run-frames
+    loop
+    [: chasing? 0= if  s" S5: detection did not start the chase" t-fail  then ;] ctx-run
+    [: cries @ 1 <> if  s" S5: the noticed cry did not play exactly once" t-fail  then ;] ctx-run
+    max-jump f@ 3e f> if  s" S5: a position jump over 3 units" t-fail  then ;
 
 : same-room-recover ( -- )
     1 #tests +!
@@ -139,4 +180,18 @@ same-room-recover
 
 testing S4: a chase survives Fiona crossing a live seam doorway ahead of him
 seam-chase
+testing S5: detection through the open seam starts a foot chase
+castle-1f-15 2 castle-1f-16 0 s5-detect
+castle-1f-16 0 castle-1f-15 2 s5-detect
+castle-1f-15 0 castle-1f-17 1 s5-detect
+: s5-four ( -- )
+    1 #tests +!
+    castle-1f-15 2 castle-1f-16 0 s5-detect
+    4 0 do
+        room-id castle-1f-16 = if  0 castle-1f-15 go-through  else  2 castle-1f-16 go-through  then
+    loop
+    [: cries @ 1 <> if  s" S5: the cry replayed across a four-door chase" t-fail  then ;] ctx-run ;
+testing S5: one cry across a four-door chase
+s5-four
+
 test-summary

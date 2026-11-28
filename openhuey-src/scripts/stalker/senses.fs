@@ -3,7 +3,7 @@
 \ being played only. Each frame: how far one of them is on foot (Fiona and Hewie in turn), whom
 \ he sees or can reach, whether he heard a noise (the acoustics actor tells him).
 IN: stalker.senses
-USING: engine game-state actors messages common facts flag-names paths vectors stalker.state ;
+USING: engine game-state actors messages common facts flag-names paths vectors doors stalker.state ;
 
 : my-at ( -- v )  self body-at ;
 : fiona ( -- id )  fiona-cached @ ;
@@ -77,6 +77,32 @@ create round-pt /vec allot
     live-ctx? 0= if  false exit  then
     fiona body-room-real played-room <> if  false exit  then
     self body-room-real played-room <> ;
+: door-open-to? ( room -- flag )
+    {: target | F: | :}
+    8 0 do
+        room-id i room-exit-leads {: r e :}
+        r target = if  e door-open? if  true unloop exit  then  then
+    loop
+    8 0 do
+        target i room-exit-leads {: r2 e2 :}
+        r2 room-id = if  e2 door-open? if  true unloop exit  then  then
+    loop  false ;
+: live-seam-to? ( room -- flag )
+    dup live-seam-open? if  drop true exit  then
+    dup room-live? 0= if  drop false exit  then
+    room-id room-live? 0= if  drop false exit  then
+    room-id swap seam-between? if  door-open-to?  else  false  then ;
+: fiona-live-detect? ( -- flag )   \ (S5: idle/patrol notice through the open seam)
+    live-detect-on @ 0= if  false exit  then
+    stalkers-blind state-flag? if  false exit  then
+    base-chase @ own-chase @ or if  false exit  then
+    my-mode @ searching =  my-mode @ waiting-about =  or
+    fiona-real-away? and ;
+: fiona-heard-through-seam? ( -- flag )
+    did-hear @ 0= if  false exit  then
+    heard-source @ fiona-noise = 0= if  false exit  then
+    heard-room @ fiona body-room-real = 0= if  false exit  then
+    fiona body-room-real live-seam-to? ;
 : fiona-seam-sees? ( -- flag )
     fiona-real-away? 0= if  false exit  then
     fiona-hidden state-flag? if  false exit  then
@@ -89,6 +115,16 @@ create round-pt /vec allot
     fiona-seam-open? 0= if  false exit  then
     d-fiona f@ fdup f0> 0= if  fdrop false exit  then
     20e f< ;
+: fiona-seam-sees-s5? ( -- flag )
+    fiona-real-away? 0= if  false exit  then
+    fiona-hidden state-flag? if  false exit  then
+    fiona body-room-real live-seam-to? 0= if  false exit  then
+    fiona body-at in-view? ;
+: fiona-seam-near-s5? ( -- flag )
+    fiona-real-away? 0= if  false exit  then
+    fiona body-room-real live-seam-to? 0= if  false exit  then
+    d-fiona f@ fdup f0> 0= if  fdrop false exit  then
+    40e f< ;
 
 : near-straight? ( id F: d reach -- flag )   \ (within reach on foot, and straight there; not
     f< 0=  noclipped @ or if  drop false exit  then          \ while through blocked floor: +0x2B)
@@ -96,8 +132,11 @@ create round-pt /vec allot
 : fiona-in-reach? ( -- flag )   \ NPC_FionaInReach
     her-unseen @ if  false exit  then   \ (camouflaged and still: not there to him)
     fiona sees? if  true exit  then
+    fiona-live-detect? if  fiona-seam-sees-s5? if  true exit  then  then
+    fiona-live-detect? if  fiona-heard-through-seam? if  true exit  then  then
     fiona-hidden state-flag? if  false exit  then
     d-fiona f@ f0> 0= if  false exit  then
+    fiona-live-detect? if  fiona-seam-near-s5? if  true exit  then  then
     fiona  d-fiona f@  fiona-half-hidden state-flag? if  10e  else  20e  then  near-straight? ;
 : hewie-in-reach? ( -- flag )   \ NPC_HewieInReach
     hewie sees? if  true exit  then
@@ -120,7 +159,7 @@ create round-pt /vec allot
         sense-turn @ 0= sense-turn !
     then
     self body-yaw head-yaw f@ f+ angle-wrap view-heading f!   \ (his head's turn added: Npc_WhoAround; stalker/head.fs)
-    fiona here? if  fiona-in-reach?  else  false  then  sees-fiona !
+    fiona here? fiona-real-away? or if  fiona-in-reach?  else  false  then  sees-fiona !
     hewie target-live? if  hewie here? if  hewie-in-reach?  else  false  then  else  false  then  sees-hewie !
     hewie target-live? 0= if  0 hunting-dog !  then ;
 \ a noise heard this frame (the acoustics actor: its heard / heard-nothing) - NPC_HearNoise

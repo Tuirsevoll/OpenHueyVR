@@ -7,7 +7,7 @@
 \ seeing her anew, his "there". (A noise he can see is nothing: let be.) His
 \ leads are forgotten as a new search begins - losing her, kept low (stalker/search.fs `lead-searching`, `lead-trailing`).
 IN: stalker.leads
-USING: engine game-state actors messages common facts flag-names paths vectors rumble stalker.anims stalker.sounds stalker.state stalker.senses stalker.moving stalker.search stalker.chase stalker.pursue ;
+USING: engine game-state actors messages common facts flag-names paths vectors rumble stalker.anims stalker.sounds stalker.state stalker.senses stalker.moving stalker.search stalker.travel stalker.chase stalker.pursue ;
 
 7 constant saw-her   6 constant heard-her   5 constant heard-noise   2 constant saw-hewie   1 constant heard-hewie
 90 constant start-frames
@@ -31,7 +31,7 @@ create there /vec allot
     \ moment with his cry)
     start-at vec!  swap start-then !  no-search search-phase !   \ (his search held meanwhile)
     $80 30 stalker-jolt
-    ?dup if  play-now  1000  else  still-anim play  start-cry 7 sound  start-frames  then  start-t !
+    ?dup if  play-now  1000  else  still-anim play  start-cry 7 sound  -1 noticed !  1 cries +!  start-frames  then  start-t !
     ['] starting step! ;
 
 \ ---- going after the lead (Pursuer_LocateTarget) ----
@@ -77,7 +77,17 @@ create there /vec allot
 : lead-now ( -- took? )  follow-heard dup if  exit  then  drop  follow-seen-dog ;
 \ seeing her anew (alarm 7 over what he had): his "there" before the chase - his own, the Pursuer's or
 \ Debilitas's (this file loads after stalker/pursue.fs: its `chase-begin` is the last set)
+: notice-cry ( -- )   \ (S5: one "there" cry for this detection - never per crossing/re-sight)
+    live-detect-on @ 0= if  exit  then
+    noticed @ if  exit  then
+    -1 noticed !
+    my-room room-id  sees-fiona @  did-hear @
+    d-fiona f@  fiona body-at heading-to yaw f- angle-wrap fabs  live-detect
+    start-cry 7 sound
+    1 cries +!
+    my-room room-id  d-fiona f@  fiona body-at heading-to yaw f- angle-wrap fabs  live-cry ;
 : chase-seen ( -- )
+    notice-cry
     lead-alarm @ saw-her < if
         pull-fiona lead !  saw-her lead-alarm !
         my-model @ there-anim has-motion? 0= if  chase-by-kind exit  then   \ (a model without it: none)

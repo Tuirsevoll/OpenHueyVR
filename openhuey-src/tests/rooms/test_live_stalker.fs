@@ -35,8 +35,10 @@ fvariable px0  fvariable py0  fvariable pz0  fvariable fx0  fvariable fy0  fvari
     repeat ;
 
 free-play
+[: 0 live-detect-on ! ;] his
 castle-1f-6 room!  20 run-frames
 s" fiona" actor-named body-tri debug:debilitas-tri  3 run-frames
+[: 0 live-detect-on ! ;] his
 testing the kitchen is played and Debilitas stands in it, shown
 T{ room-id  game:debilitas body-room  drawn? -> castle-1f-6 castle-1f-6 -1 }T
 testing the seam's exit reached, so the room beyond is loaded beside it

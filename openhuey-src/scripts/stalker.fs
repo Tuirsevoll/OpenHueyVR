@@ -278,7 +278,7 @@ $1300 constant gesture-anims
 : family-setup ( -- )
     -1 her-came !  0 temper !  10e 5e 20e frights
     150e view-range f!  60e deg>rad view-half f!  -1e d-fiona f!  -1e d-hewie f!
-    0 seam-seen !
+    0 seam-seen !  0 noticed !  -1 live-detect-on !  0 cries !
     fiona-id fiona-cached !  hewie-id hewie-cached !
     hear-threshold @ stalker-noise acoustics-id send listen
     pursuer-ladder ladder-offsets !  -1 her-ladder-on !  -1 at-ladder !

@@ -360,9 +360,15 @@ L4 may refine this list when the place instance can record deferred beats.
   `modes` clears it instead of returning early; this was the same-room stare: `sees=-1`,
   `mode=2`, `step_kind=1`, but the mode machine never ran. A real crossing (`cross-step` step)
   still exits `modes` as before.
+  **S5 detection from a live neighbour**: while his tick runs in a drawn owner room (`live-ctx?`), a waiting/searching stalker lets the ordinary senses see or hear Fiona in the played room through an open seam: `fiona-live-detect?` admits `fiona-seam-sees-s5?` (view range/angle at the converted read), `fiona-seam-near-s5?` (under 40), or `fiona-heard-through-seam?` (a Fiona noise whose heard room is her real room), resolved by `live-seam-to?` from the seam transform and an open door. The normal `modes` re-entry calls `chase-begin`; there is no detection-only chase path. `fiona-seam-sees?`/`near?` keep the S4 follow-step behaviour and the original 20-unit near check.
+  **The "there" cry**: `notice-cry` runs at the head of `chase-seen`, logs one `live-detect: room=... ctx=... d=... angle=... sight=... hearing=...` line and one `live-cry` line, plays `start-cry`, and raises `noticed`/`cries` once. The cry is not replayed by `owner-moved`, `cross-done`, a room load/swap, or another sight in the same detection; `search-again` (a real loss) clears it. The tests count `cries`, so a four-door chase must total one.
+  **No snap**: the base place-at-exit / come-through / barge-in / leave-door / stop-at-door paths already refuse a live seam (`seam-between?`), and `placed-anywhere` refuses a live owner room. Only rooms that are not drawn, non-seam doors and Original mode keep the old doorway placement. A crossing is the S4 owner-frame walk; the S5 tests reset the jump sample at an owner change and fail on any same-owner move over 3 units.
   `rooms_test_seam_chase` reproduces the desktop case: she crosses first, he is left 100 back in
   the neighbour context (over 40 away), action 24 starts, and he must return to the chase and
-  pick an attack without a hit.
+  pick an attack without a hit. It also drives S5 detection in both directions through the
+  ST_019/ST_01A and ST_019/ST_01B doorways, checks one cry and no same-owner jump, and runs a
+  four-door chase whose total cry count must stay one.
+
   **Trace**: every crossing logs `live-trace: cross-start|cross-done|cross-offscreen|
   cross-offscreen-done id= name= owner=ST_... tri= pos=(...) goal=ST_... local=(...) fade=...
   alpha=... doorway-fade=...`; `cross-start`'s local is the owner-side approach, `cross-done`'s is

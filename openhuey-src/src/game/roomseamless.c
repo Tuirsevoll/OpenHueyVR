@@ -3876,17 +3876,42 @@ int roomseamless_live_door_open(void) {
 
 int roomseamless_live_seam_open(int target_room) {
     int k;
+    Mat4 t;
+    int e;
 
     if (sCtxDepth == 0 || sCtxRoom == NULL || target_room < 0) {
         return 0;
     }
+    /* The active set can be read from either room after a player handover. Resolve the
+     * pair's own transform and its world exits instead of relying on one orientation. */
+    if (target_room == sCtxPlayed && seam_transform_between(target_room, sCtxRoom->id, &t)) {
+        Room *tr = roomseamless_room(target_room);
+
+        for (e = 0; e < ROOM_EXITS; e++) {
+            int to = -1;
+            if (world_exit_leads(&gEngine.world, sCtxRoom->id, e, &to) == target_room &&
+                opening_open(&gEngine.room, e)) {
+                return 1;
+            }
+            if (tr != NULL && world_exit_leads(&gEngine.world, target_room, e, &to) == sCtxRoom->id &&
+                opening_open(tr, e)) {
+                return 1;
+            }
+        }
+    }
     for (k = 0; k < sActN; k++) {
         if (target_room == sCtxPlayed) {
-            /* the played room's side of a seam into this owner context: its door is the
-             * context room's other_exit; the active pair knows it even before a crossing */
+            /* the played room's side of a seam into this owner context: the active pair's
+             * orientation differs after a player handover, so accept either side's exit */
             if (sAct[k].other == sCtxRoom->id && sAct[k].t_ok &&
                 opening_open(&gEngine.room, sAct[k].other_exit)) {
                 return 1;
+            }
+            if (sAct[k].other == target_room && sAct[k].t_ok && sAct[k].my_exit >= 0) {
+                Room *tr = roomseamless_room(target_room);
+                if (tr != NULL && opening_open(tr, sAct[k].my_exit)) {
+                    return 1;
+                }
             }
         } else if (sAct[k].other == target_room && sAct[k].t_ok &&
                    opening_open(&gEngine.room, sAct[k].other_exit)) {
@@ -3894,6 +3919,15 @@ int roomseamless_live_seam_open(int target_room) {
         }
     }
     return 0;
+}
+
+void roomseamless_live_detection(int room, int ctx, int sight, int hearing, float dist, float angle) {
+    slog("live-detect: room=ST_%03X ctx=%d d=%.2f angle=%.3f sight=%d hearing=%d\n", room, ctx, dist,
+         angle, sight, hearing);
+}
+
+void roomseamless_live_cry(int room, int ctx, float dist, float angle) {
+    slog("live-cry: room=ST_%03X ctx=%d d=%.2f angle=%.3f\n", room, ctx, dist, angle);
 }
 
 void roomseamless_live_attack_state(int tri, int here, int in_reach, int fiona_in_reach, int sees,
