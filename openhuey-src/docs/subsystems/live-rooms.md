@@ -110,31 +110,47 @@ L4 may refine this list when the place instance can record deferred beats.
   run` (and `has N figure(s) - its own room left them hidden` when the room's own script hid them).
   **What hid a figure on leaving** (found in the tree, not guessed): a cast figure's own tick calls
   `pose` (`scripts/cast.fs`), whose last line is `visible = (its body's room == the played room) &&
-  shown` - the one write that makes a figure vanish the moment the played room changes. Nothing
-  else hides a *figure* on leaving: the kitchen's place script does not unload her (`figure-out` is
-  a story moment's, not a leave's), and `anim` is not reset for figures (the `-1 anim !` is
-  `stalker/travel.fs`'s `gone-from-view` for the *stalker*, which also moves his body and clears his
-  path; Hewie's hide is `hewie/offscreen.fs`). **The skip**: `drawn-here?` - its body's room is the
-  played one, or `seam-adjacent?` (`roomseamless_room_adjacent`: the other side of one of the
-  played room's doorway pairs by the layout, loaded beside it or not) - replaces that first test, so
-  a room that stops being played but is still a seam neighbour keeps its figure shown, at the pose
-  and place it had; `kept-said` logs it once a leave (`neighbour: daniella: cast.fs's hide on
-  leaving skipped - ST_012 ...`). Adjacency, not the drawn set, is the test on purpose: a crossing
-  can leave the room just left out of `sNb` for a tick or two (the normal-load fallback, the
+  shown` - the one write that makes a figure vanish the moment the played room changes. **Which
+  behaviour owns her matters**: the kitchen's Daniella is *not* a cast figure. `castle-b1-1.fs`'s
+  `at-the-stove` calls `figure-on`/`figure-play`/`figure-at` on the story's figure slot 3, and
+  `story.kit`'s `figure-in` prefers the *stalker* actor of the kind (`story.base:stalker-actor`,
+  by name): `kind daniella` is loaded as the stalker `daniella` in slot 3 (`in-game` 0 - a scene's
+  figure), so it is `scripts/stalker.fs` that shows and hides her - its `pose`, whose
+  `played-here?` for a figure is `its body's room == the played room`, written straight to
+  `visible`. A trace of every write (below) caught exactly one line on the leave: `visible 1 -> 0`
+  at `stalker.fs:pose`, `played-here?` 0, body room ST_012, played ST_011. So the skip is in
+  `stalker.fs` too - `figure-drawn-here?` (`self body-room room-id =` or `seam-adjacent?`), used
+  by `played-here?` for a figure, with `kept-said` logging it once a leave through the same
+  `figure-kept`. `cast.fs`'s `drawn-here?` is the same rule for the *cast* figures (crows, event
+  characters). Nothing else hides a figure on leaving: the kitchen's place script does not unload
+  her (`figure-out` is a story moment's, not a leave's; its `went` only puts her hands away), and
+  `anim` is not reset for figures (the `-1 anim !` is `stalker/travel.fs`'s `gone-from-view` for
+  the *stalker*, which also moves his body and clears his path; Hewie's hide is
+  `hewie/offscreen.fs`). Adjacency, not the drawn set, is the test on purpose: a crossing can
+  leave the room just left out of `sNb` for a tick or two (the normal-load fallback, the
   one-at-a-time neighbour gap), and the figure must not be hidden in that window and then stay
   hidden. When the room really drops out (not adjacent) `seam-adjacent?` is 0 and the same line
-  hides it as it always did (and the story frees it as before). Nothing else in the figure's tick
-  changes: `look` is off for a stove figure, `fit-legs` already exits when its room is not the
+  hides it as it always did (and the story frees it as before, or the C side's
+  `hide_actors_in_room` does when the room stops being drawn at all). Nothing else in the figure's
+  tick changes: `look` is off for a stove figure, `fit-legs` already exits when its room is not the
   played one. `seam-adjacent?` is 0 while the seamless layer is off, so Original mode, `--flat` and
   the title keep the room's own rule untouched.
-  **The owner room**: `body-place` takes the room (`( room tri -- )`) and a figure's `place`,
-  `to-exit` and `on-triangle` all pass `room-id`, so a figure placed while its room is played has
-  that room as its owner and its position room-local - what `drawn-here?` and
-  `roomseamless_figures` both read. `cast.fs` sets it explicitly (`body-room!`) after each
-  placement and says so when the owner changes (`figure-placed`: `neighbour: daniella: placed in
-  ST_012 - its body is that room's, room-local`). The `live: figure-at ... room=ST_FFFFFFFF` line is
-  about the *place* actor (the caller), not the figure, and is printed before the placement - FFFF
-  there is expected.
+  **The owner room, and the bridge that was missing**: `body-place` takes the room
+  (`( room tri -- )`) and a figure's `place` (cast.fs's and stalker.fs's alike), `to-exit` and
+  `on-triangle` all pass `room-id`, so a figure placed while its room is played has that room as
+  its owner and its position room-local - what the draw rule and `roomseamless_figures` both read.
+  Both behaviours set it explicitly (`body-room!`) after each placement and say so when the owner
+  changes (`figure-placed`: `neighbour: daniella: placed in ST_012 - its body is that room's,
+  room-local`). The other half is the *bridge* from a hactor to the drawn `Actor`: `actor_of_hactor`
+  used to know only the seven named characters by name prefix, so a scene's figure (`cast3`,
+  `daniella` in a figure slot, the crows) resolved to nothing - `roomseamless_actor_owner_room` was
+  -1, the played room's loops kept drawing it in the wrong room's frame, the neighbour pass never
+  listed it, and both logs fell back to their "unknown room" wording. The behaviours that load a
+  model now say which (`figure-model!`, bind_engine.c -> `roomseamless_bind_model`: cast.fs's
+  `load`/`unload`, stalker.fs's `dressed`/`wear-figure`/`wear-own`, the homunculus's `start`), and
+  `actor_of_hactor` takes that first, the name table as the fallback. The `live: figure-at ...
+  room=ST_FFFFFFFF` line is about the *place* actor (the caller), not the figure, and is printed
+  before the placement - FFFF there is expected.
   A room never entered still has no figures at all: its own script spawns and places them, and
   nothing is run for a neighbour to make one.
 
