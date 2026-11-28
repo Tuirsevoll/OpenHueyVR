@@ -34,6 +34,8 @@ int hactor_kind(const char *name);   /* a message kind by name, -1 if there is n
 void bind_hactor(Forth *f);
 /* one frame of the actors (the engine calls it each tick) */
 void hactor_frame(Forth *f);
+/* deliver queued messages now, from outside a frame (0: already delivering, so they wait) */
+int hactor_deliver(void);
 /* a frame while the world is held (`pause!`: a menu up): `held-tick` to its subscribers only,
  * then deliver - messages still go to everyone */
 void hactor_held_frame(Forth *f);

@@ -29,6 +29,9 @@ struct Engine;
 /* a new game (bind_engine_reset): forget the handover in progress and let the neighbour go. The
  * layout and the pairs are files, read once and kept. */
 void roomseamless_reset(void);
+/* S4: a player handover queued while a handler was delivering is delivered at the start of the
+ * next tick, before any actor's frame (so the room changes between frames, never inside one). */
+void roomseamless_pre_frame(struct Engine *e);
 /* one game tick, after the actors' frame (their moves and messages delivered): keep the
  * neighbour in step with the played room, and hand over when Fiona is through the doorway. */
 void roomseamless_tick(struct Engine *e);
@@ -39,8 +42,9 @@ void roomseamless_load_end(void);
 /* 1 if `exit` of the played room is a seamless doorway now: the scripts' old way out (kit.fs
  * exit-out: take-exit, the walk-out and its fade) is suppressed for it. */
 int roomseamless_exit(int exit);
-/* `seamless-go ( exit -- )`: the handover by that exit, if it is the played room's seamless one.
- * The normal go-through is queued; 1 if it was. */
+/* `seamless-go ( exit -- ok? )`: begin the handover by that exit, if it is the played room's
+ * seamless one. The go-through itself is held for the tick's crossing point (after every body's
+ * crossing), then delivered there; 1 if the handover was begun. */
 int roomseamless_go(int exit);
 /* the arrival's place, from the old room's captured place by T(from -> to): 1 and x y z yaw when
  * this arrival is the seamless one (once). fiona.fs's on arrived uses it instead of arrive. */
@@ -202,6 +206,11 @@ int roomseamless_live_door_stop(int exit);
  * a live doorway of that room. The scripts walk the body through this line; the C tick converts
  * it once the step's segment crosses the opening (see live_body_cross_tick). */
 int roomseamless_live_door_line(int exit, Vec3 *centre, Vec3 *normal, float *halfwidth);
+/* S4 legs: the floor triangle a live body's legs are fitted to. Its current triangle while that is
+ * valid; while it straddles a live doorway (its own triangle gone) the last owner-side floor it
+ * stood on, so the legs stay on the room its feet are still over instead of folding off the mesh.
+ * -1: no floor at all. */
+int roomseamless_live_leg_tri(void);
 /* S4/S5: when a path target is outside the context room (Fiona is through a live doorway), the
  * owner room's path is retargeted to a point four units inside that doorway on the owner's side;
  * 1 and the point updated in place, the doorway's owner-side exit kept for the script. A tri >= 0
@@ -216,6 +225,9 @@ void roomseamless_live_trace_cross(const char *event, int goal_room, Vec3 goal, 
 /* Forth body reads: convert a body into the active live room; never write the real body */
 int roomseamless_live_body_proxy(int id, HBody *out);
 void roomseamless_live_probe(int id);
+/* the epoch of the played room: bumped by every real played-room load/swap (C and Forth use it
+ * to say whether a crossing belongs to the room it started in) */
+unsigned long roomseamless_room_epoch(void);
 /* I5: a real played-room change. `begin` takes the before picture of the actors within two
  * rooms of Fiona (inv: swap ... when=before), `commit` bumps the epoch and prints the header,
  * and the next tick's `swap_after` prints the after picture and what changed. The context leave

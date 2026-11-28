@@ -235,23 +235,36 @@ L4 may refine this list when the place instance can record deferred beats.
 - **S4 - one body crosses a doorway on foot**: a stalker whose step takes him through a live
   doorway or seam carries on into the room beyond; he is not teleported, faded or snapped. The
   **C tick** (`roomseamless.c`'s `live_body_cross_tick`) keeps each body's owner-local place from
-  the previous tick (`sLiveStep`). Each tick, outside any live context (I5), it tests that
-  segment against the opening in the body's **owner** frame: the segment must start on the room's
-  side and end past the plane, and the point where it crosses must be inside the opening (across
-  its width and between its floor and lintel) - a wall beside the doorway, a shut door or a shut
-  gate never convert. The remembered place is reset by a teleport, a placement, an owner change,
-  or a move of more than 25 units, so nothing is converted twice or from stale history. A valid
-  crossing is converted exactly once with the pair matrix (`roomseamless_actor_convert`: owner,
-  tri, the stored place, the drawn model's place; the caches are cut) and logged
-  `inv: cross id=... name=... from=ST_...->ST_... at=(...) reason=the body's own step through the
-  opening`. **It is not a swap**: the played room does not change (I4), no `roomseamless_go` is
-  called and the swap log is not touched. (If a real swap's after picture sees an owner change a
-  crossing made in the two ticks before, its `changed ... why=` line names
-  `the body's own crossing (S4)` instead of `UNEXPECTED`.) Fiona is excluded (her doorway is the
-  handover) and
-  Hewie is left to L9. `roomseamless_live_room` now also counts the played room while a
-  neighbour's context has `gEngine.room`, so the script's live-set test is right inside a
-  context.
+  the previous tick (`sLiveStep`). At the frame's **one crossing point** (after every actor frame,
+  outside any live context - I5), it tests that segment against the opening in the body's
+  **owner** frame: the segment must start on the room's side and end past the plane, and the
+  point where it crosses must be inside the opening (across its width and between its floor and
+  lintel) - a wall beside the doorway, a shut door or a shut gate never convert. The remembered
+  place is reset by a teleport, a placement, an owner change, or a move of more than 25 units;
+  it is tagged with the played-room epoch and re-tested in the owner frame after a swap. A valid
+  crossing is converted **exactly once per tick** with the pair matrix
+  (`roomseamless_actor_convert`: owner, tri, the stored place, the drawn model's place; the
+  caches are cut) and logged
+  `inv: cross frame=... order=body-before-player id=... name=... owner_before=ST_... owner_after=ST_... pos_before=(...) pos_after=(...) target=(...) target_room=ST_... floor=ST_... tri=... epoch=... player_pending=...`
+  (`target` is Fiona's true place converted into the body's owner room; `floor` is the room the
+  converted feet are on). **It is not a swap**: the played room does not change (I4), no
+  `roomseamless_go` is called for the body and the swap log is not touched. (If a real swap's
+  after picture sees an owner change a crossing made in the two ticks before, its `changed ...
+  why=` line names `the body's own crossing (S4)` instead of `UNEXPECTED`.) Fiona is excluded
+  (her doorway is the handover) and Hewie is left to L9. `roomseamless_live_room` now also counts
+  the played room while a neighbour's context has `gEngine.room`, so the script's live-set test
+  is right inside a context.
+  **One order per frame**: `live_player_cross_tick` runs after `live_body_cross_tick`. A script's
+  `seamless-go` (or Fiona's line test) only *begins* the handover; the `go-through` is held until
+  that point, then delivered there (`hactor_deliver`). The played-room swap therefore happens
+  after every body crossing and before the next actor frame, never in the middle of an actor
+  frame. If a handler is still delivering at the point, the handover is queued and completed by
+  `roomseamless_pre_frame` at the start of the next tick, before any actor. `room-epoch` gives
+  Forth the epoch; `cross-step` re-reads its doorway line when it changes instead of aborting.
+  Fiona's log is
+  `inv: player-cross frame=... order=player-after-body|player-queued|player-at-pre-frame
+  delivered=... owner_before=... owner_after=... pos_before=(...) pos_after=(...) target=... floor=...
+  epoch=... exit=...`.
   **The script side** (`stalker/travel.fs`): `through` first asks whether both its own room and
   the target room are live and the room being run is its owner room (the played room, or a
   neighbour whose context is active). If so it starts a crossing instead of the old teleport:
@@ -282,14 +295,22 @@ L4 may refine this list when the place instance can record deferred beats.
   path's end, which enters through `through`. When the played room changes while he is live,
   `room-changed` clears his path and goal, so he re-plans through the new doorway instead of
   running at the old spot.
+  **Legs at a straddle**: `fit-legs` asks C for the floor the body is on (`live-leg-tri`). While
+  its own triangle is valid that is it; once the body centre is past the opening and its triangle
+  is gone, it returns the last owner-side floor the legs stood on, so the legs stay on the room
+  its feet are still over rather than folding off the mesh. After C converts, the body's target
+  triangle is returned first and the legs fit the target floor.
   **Trace**: every crossing logs `live-trace: cross-start|cross-done|cross-offscreen|
   cross-offscreen-done id= name= owner=ST_... tri= pos=(...) goal=ST_... local=(...) fade=...
   alpha=... doorway-fade=...`; `cross-start`'s local is the owner-side approach, `cross-done`'s is
-  the converted body place, and `goal` is the room he is crossing into.
+  the converted body place, and `goal` is the room he is crossing into. The `inv: cross` and
+  `inv: player-cross` lines add the frame, order, owner before/after, position before/after,
+  Fiona's target in the owner frame, the floor room and the epoch.
   Checked headless (`rooms_test_live_stalker`, `HGA_SEAM_FLAT=1`): the story stalker walks
   ST_011 exit 1 -> ST_012 (the `inv: cross` line above) and back ST_012 exit 1 -> ST_011; the
-  played room stays ST_012, Fiona's body room stays ST_012, he is drawn in each room he ends in,
-  the chase's plan to the doorway returns a path and `live-door-exit` is the owner-side exit, and
+  same doorway is then crossed **ten times in a row** with every end in the room beyond, the body
+  drawn, and one `inv: cross` per trip. A player handover (`seamless-go`) during his crossing ends
+  with both in ST_012 and him still drawn. The played room changes only at the crossing point;
   every crossing trace shows `fade=0.00`. The room, seam and layout checks are green on the same
   build. **Sean's checkpoint**: let Debilitas wander through a door between two rooms you can see
   - no pop, teleport or fade; watch 2 minutes (never scattered or lost); a chase through a

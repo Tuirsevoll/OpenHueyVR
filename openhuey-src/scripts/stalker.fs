@@ -63,7 +63,7 @@ USING: engine game-state actors messages common facts flag-names room-names path
 \ his chair by the floor and his head turned by his look, no feet
 : fit-legs ( -- )
     played? 0= my-model @ 0< or if  exit  then
-    self body-tri  feet-on?  {: tri on :}
+    self body-tri  crossing? if  drop live-leg-tri  then  feet-on?  {: tri on :}
     on if  feet-way  else  0e 0e  then
     chaired @ if  head-pitch f@ head-yaw f@  my-model @ tri my-floor @ chair-fit exit  then
     my-model @ tri my-floor @ on 1 and legs-fit ;

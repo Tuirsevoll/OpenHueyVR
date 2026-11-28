@@ -34,6 +34,15 @@ const char *hactor_name(int id) { return sForth != NULL ? forth_actor_name(sFort
 int hactor_kind(const char *name) { return sForth != NULL ? forth_actor_kind(sForth, name) : -1; }
 void hactor_frame(Forth *f) { forth_actors_frame(f); }
 void hactor_held_frame(Forth *f) { forth_actors_held_frame(f); }
+int hactor_deliver(void) {
+    Word *w;
+
+    if (sForth == NULL) {
+        return 0;
+    }
+    w = forth_find(sForth, "deliver", 7);   /* (the actors' own `deliver`: it refuses inside a handler) */
+    return w != NULL && forth_call(sForth, w) == 0;
+}
 void hactor_reset(void) {
     if (sForth != NULL) {
         forth_actors_reset(sForth);

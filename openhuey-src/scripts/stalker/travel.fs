@@ -210,11 +210,11 @@ defer to-door-on-entry ( exit -- )   ' drop is to-door-on-entry
 \ blow's hold (+0x14D0), the growl after a stumble (+0x16F5), unshaken (+0x16F7), a stop's wait (+0x1798)
 : door-passed ( -- )
     0 took !  0 by-her !  0 hold-off !  -1 cry !  0 growl-after !  0 unshaken !  0 stop-wait !
-    0 crossing !  0 cross-t !
+    0 crossing !  0 cross-t !  0 cross-epoch !
     freeze-t @ if  0 freeze-t !  unfrozen  then ;
 : stop-at-door ( exit -- )   \ S3: his room is live and his way led out: stand on its side of the door
     {: e :}
-    0 crossing !  0 cross-t !
+    0 crossing !  0 cross-t !  0 cross-epoch !
     e live-door-stop drop
     live-quiet? if
         e 2 exit-spot dup 0< if  drop fdrop fdrop fdrop  e 0 exit-spot  then
@@ -259,10 +259,24 @@ create cross-spot /vec allot
         come-into-play exit
     then
     search-again ;
+: cross-line! ( -- ok? )   \ S4: the crossing's doorway line, read afresh in its owner's frame
+    cross-exit @ live-door-line 0= if
+        fdrop fdrop fdrop fdrop fdrop fdrop  false exit
+    then
+    {: F: cx cy cz nx nz half :}
+    cx cy cz cross-at vec!  nx 0e nz cross-n vec!  half cross-half f!  true ;
 : cross-step ( -- )
     crossing @ 0= if  exit  then
     live-ctx?  my-room room-id <>  and if
-        0 crossing !  0 cross-t !  ['] noop step !  exit   \ (I5: a real swap inside the context wins)
+        0 crossing !  0 cross-t !  0 cross-epoch !  ['] noop step !  exit   \ (I5: a real swap inside the context wins)
+    then
+    \ S4: a player handover can change the played room while this step is in flight. The body
+    \ keeps the same owner and pair, so re-read the doorway in that owner's frame; once its owner
+    \ is the room beyond, the C conversion is done and the step finishes.
+    room-epoch cross-epoch @ <> if
+        self body-room cross-room @ = if  cross-done exit  then
+        cross-line! 0= if  cross-exit @ stop-at-door exit  then
+        room-epoch cross-epoch !
     then
     self body-room cross-room @ = if  cross-done exit  then
     -1 cross-t +!
@@ -308,6 +322,7 @@ create cross-spot /vec allot
     cross-exit-to !  cross-room !  cross-exit !
     cross-room @ goal-room !
     -1 crossing !  0 cross-t !
+    room-epoch cross-epoch !
     cross-go  s" cross-start" cross-say ;
 : live-cross-room? ( room' -- flag )
     {: r :}
