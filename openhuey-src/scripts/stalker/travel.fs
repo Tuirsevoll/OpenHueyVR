@@ -269,6 +269,22 @@ create cross-spot /vec allot
     my-path path-clear  -1 goal-tri !  -1 making-for !  0e to-door f!
     0e 0e 0e goal-at vec!  -1e d-fiona f!  0 sees-fiona ! ;
 create cross-read-at /vec allot
+create stuck-c /vec allot  create stuck-n /vec allot
+fvariable stuck-half  fvariable stuck-d  variable stuck-exit
+fvariable nc-x fvariable nc-y fvariable nc-z  fvariable nn-x fvariable nn-z
+: nearest-seam-door ( -- )
+    -1 stuck-exit !  1e30 stuck-d f!
+    8 0 do
+        i live-door-line if
+            stuck-half f!  nn-z f!  nn-x f!  nc-z f!  nc-y f!  nc-x f!
+            nc-x f@ nc-y f@ nc-z f@ stuck-c vec!
+            nn-x f@ 0e nn-z f@ stuck-n vec!
+            stuck-c my-at vec-dist-xz
+            stuck-d f@ f< if  stuck-d f!  i stuck-exit !  then
+        else
+            fdrop fdrop fdrop fdrop fdrop fdrop
+        then
+    loop ;
 : step-kind ( -- n )   \ (1 chase-step, 2 walking, 3 noop, 4 another step)
     step @ ['] chase-step = if  1 exit  then
     step @ ['] walking = if  2 exit  then
@@ -415,6 +431,26 @@ create cross-read-at /vec allot
     r room-live?
     my-room room-live? and
     live-ctx?  my-room room-id =  or  and ;
+: stuck-push ( -- )
+    stuck-exit @ 0< if  exit  then
+    room-id stuck-exit @ room-exit-leads {: room' exit' :}
+    room' 0>=  room' my-room <>  and  room' room-live?  and if
+        self body-tri stuck-exit @ my-at vec@ live-stuck
+        stuck-exit @ room' exit' cross-start
+    then
+    0 stuck-t ! ;
+: stuck-check ( -- )
+    crossing? if  exit  then
+    step-kind 3 = if  exit  then
+    my-at stuck-at vec-dist-xz 0.25e f> if
+        my-at vec@ stuck-at vec!  0 stuck-t !
+    else
+        -1 stuck-t +!
+    then
+    stuck-t @ 20 >= if
+        nearest-seam-door
+        stuck-exit @ 0>=  stuck-d f@ 15e f<=  and if  stuck-push  then
+    then ;
 : through ( exit -- )
     {: e :}  my-room e room-exit-leads {: room' exit' :}
     room' 0>=  room' my-room <>  and  room' live-cross-room?  and

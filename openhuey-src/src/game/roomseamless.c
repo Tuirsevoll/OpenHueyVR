@@ -1678,6 +1678,40 @@ static int doorway_make(int room_id, const SeamlessPair *p, int is_a, Doorway *d
 
 /* each doorway of the played room that a pair joins, with its line and its transforms (rebuilt
  * when a room is loaded: the lines come from its nav, its doors and its areas) */
+/* S4: the base floor marks a doorway's own triangles blocked (characters never walked through
+ * the original's doors). A live seam is walked, so clear every blocking bit on the triangles
+ * around that seam's line, on both sides. This is done only for active seam pairs, never for
+ * the other doors of a room. */
+#define SEAM_WALK_CLEAR (8u | 0x10u | 0x20u | 0x40u | 0x80u | 0x200u | 0x4000u | 0x20000u | \
+                         0x40000u | 0x80000u | 0x1000000u | 0x4000000u | 0x8000000u |         \
+                         0x10000000u | 0x20000000u)
+static void seam_clear_room(Room *r, Vec3 c, Vec3 n, Vec3 tangent, float half) {
+    int i;
+
+    if (r == NULL || r->nav.tris == NULL || vec3_len(n) < 0.5f || vec3_len(tangent) < 0.5f ||
+        half <= 0.0f) {
+        return;
+    }
+    for (i = 0; i < r->nav.ntris; i++) {
+        NavTri *t = &r->nav.tris[i];
+        Vec3 p = navmesh_center(&r->nav, i);
+        float depth = fabsf(vec3_dot(vec3_sub(p, c), n));
+        float lateral = fabsf(vec3_dot(vec3_sub(p, c), tangent));
+
+        if (depth <= 12.0f && lateral <= half + 4.0f) {
+            t->flags &= ~SEAM_WALK_CLEAR;
+        }
+    }
+}
+static void seam_clear_current(Engine *e) {
+    int i;
+
+    for (i = 0; i < sActN; i++) {
+        seam_clear_room(&e->room, sAct[i].line.centre, sAct[i].line.normal,
+                        sAct[i].line.tangent, sAct[i].line.halfwidth);
+    }
+}
+
 static void actives_refresh(Engine *e) {
     int i;
 
@@ -1741,6 +1775,7 @@ static void actives_refresh(Engine *e) {
              s->line.height);
         sActN++;
     }
+    seam_clear_current(e);
 }
 
 static ActiveSeam *act_for_exit(int exit) {
@@ -1752,6 +1787,23 @@ static ActiveSeam *act_for_exit(int exit) {
         }
     }
     return NULL;
+}
+
+static Room *nb_find(int id);
+static void seam_clear_neighbours(Engine *e) {
+    int i;
+
+    for (i = 0; i < sActN; i++) {
+        Room *nb = nb_find(sAct[i].other);
+
+        if (nb != NULL && sAct[i].t_ok) {
+            Vec3 c = mat4_point(&sAct[i].t_ab, sAct[i].line.centre);
+            Vec3 n = vec3_norm(turn_vec(&sAct[i].t_ab, sAct[i].line.normal));
+            Vec3 tangent = vec3_norm(turn_vec(&sAct[i].t_ab, sAct[i].line.tangent));
+
+            seam_clear_room(nb, c, n, tangent, sAct[i].line.halfwidth);
+        }
+    }
 }
 
 static Room *nb_find(int id) {
@@ -1839,6 +1891,7 @@ static void neighbours_update(Engine *e) {
         if (ok) {
             room_look_parse(&sNb[slot], &sNbLook[slot]);
             loot_spawn_room(other, &sNb[slot]);   /* (its sparkles, from the catalog and the facts) */
+            seam_clear_neighbours(e);
         }
         slog("seamless: neighbour ST_%03X %s in %.1f ms (beside ST_%03X)\n", other, ok ? "ready" : "FAILED",
              (double)(SDL_GetPerformanceCounter() - t0) * 1000.0 / (double)SDL_GetPerformanceFrequency(),
@@ -3763,6 +3816,17 @@ int roomseamless_live_door_target(int tri, Vec3 *v) {
 int roomseamless_live_door_exit(void) {
     return sDoorTargetExit;
 }
+
+static int sStuckN;
+
+void roomseamless_live_stuck(int tri, int exit, Vec3 pos) {
+    sStuckN++;
+    slog("live-stuck: frame=%ld tri=%d door=%d pos=(%.2f %.2f %.2f)\n", (long)gEngine.ticks, tri,
+         exit, pos.x, pos.y, pos.z);
+}
+
+int roomseamless_live_stuck_count(void) { return sStuckN; }
+void roomseamless_live_stuck_reset(void) { sStuckN = 0; }
 
 void roomseamless_live_trace_cross(const char *event, int goal_room, Vec3 goal, float fade,
                                    float alpha, int fade_flag) {

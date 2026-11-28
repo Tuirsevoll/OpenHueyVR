@@ -232,6 +232,7 @@ $1300 constant gesture-anims
     my-mode @ after-her =  d-fiona f@ 15e f>  and  d-fiona f@ f0> and
     anim @ 0= and if  mode-walk play-now  then
     step @ ?dup if  execute  then   \ (his search waits while he reels - struck, down: the original's behaviour is
+    my-mode @ after-her =  step-kind 3 <>  and if  stuck-check  then
     reeling @ 0= if  search  then  played? looking   \ only picked at a step's end; then Pursuer_Think's head)
     played? growls @ and if  growl  then
     played? if  stalker.moving:footsteps  anim-sounds-play  then

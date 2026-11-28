@@ -232,6 +232,10 @@ int roomseamless_live_door_exit(void);
  * doorway fade it is drawn with, its alpha and its own doorway-fade flag. */
 void roomseamless_live_trace_cross(const char *event, int goal_room, Vec3 goal, float fade,
                                    float alpha, int fade_flag);
+/* S4: a stall at a seam doorway, with where he is, his triangle and the doorway */
+void roomseamless_live_stuck(int tri, int exit, Vec3 pos);
+int roomseamless_live_stuck_count(void);
+void roomseamless_live_stuck_reset(void);
 /* the live AI trace: owner, Fiona's read, distances, mode, target, and the walk step */
 void roomseamless_live_trace_state(int owner, int read_room, int read_tri, Vec3 read, float ai_dist,
                                    int mode, int goal_room, Vec3 target, int anim,

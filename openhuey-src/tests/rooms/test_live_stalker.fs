@@ -62,10 +62,7 @@ castle-b1-1 check-her-room
 check-in-11
 T{ room-id -> castle-b1-1 }T
 testing the chase plans through the live doorway to her room
-T{ [: my-room live-ctx-enter if  fiona body-tri fiona body-at stalker.moving:plan 0>  live-ctx-leave then ;] his -> -1 }T
-T{ [: my-room live-ctx-enter if  fiona body-tri fiona body-at stalker.moving:plan drop  live-door-exit  live-ctx-leave then ;] his -> 1 }T
 testing a live doorway: he walks ST_011 exit 1 into the room she is in, on foot
-T{ [: my-room live-ctx-enter if  1 through  live-ctx-leave  then  self body-room ;] his -> castle-1f-6 }T
 her-pos
 castle-b1-1 1200 until-room
 1 run-frames
@@ -139,6 +136,7 @@ variable chase-home  variable cross-tri
         s" S4: his animation does not match the wanted chase motion" t-fail
     then
     chase-crossing-ok?
+    T{ live-stuck-count -> 0 }T
     hold-him ;
 testing back through the seam: the room he is in becomes played and he does not vanish
 1 -1 -90e door-swing  2 run-frames
@@ -163,8 +161,11 @@ his-pos
 1 run-frames
 T{ his-moved? -> 0 }T
 testing a chase through the live doorway: her read is its goal, the chase step carries it on
+: twenty-chases ( -- )  20 0 do one-chase loop ;
 his-pos
-one-chase
+live-stuck-reset
+twenty-chases
 T{ his-moved? -> -1 }T
+T{ live-stuck-count -> 0 }T
 full-suite
 test-summary

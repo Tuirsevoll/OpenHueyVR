@@ -353,6 +353,15 @@ L4 may refine this list when the place instance can record deferred beats.
   The body proxy clamps a converted point to the owner floor only while that current point is
   inside a live doorway void (depth/width/height), never from a remembered point; a point still
   in the other room keeps moving even if it has no owner-side triangle.
+  **Seam doorway floors**: when an active seam's line is made, every blocking flag on the nav
+  triangles within the doorway's depth and width, on both sides, is cleared in both the played
+  room and its loaded neighbour. Only active seam pairs are cleared; other doors keep the base
+  game's blocked doorway triangles. This is what lets the A* planner and `navmesh_find`/slide
+  see the doorway as floor instead of a wall.
+  **Stuck fallback**: if a chase makes no progress for 20 frames within 15 units of an active
+  seam doorway, `stuck-check` logs `live-stuck` with his position, triangle and doorway, then
+  starts the normal doorway crossing instead of standing. `live-stuck-count`/`live-stuck-reset`
+  expose the count for headless checks.
   `live-cross-state` logs, for 90 frames after each crossing, the owner, the Fiona place the AI
   read (room, triangle, local), her real place, both distances, the AI mode, the path target,
   `anim`, `step`, `step_t`, `step_kind`, the wanted motion, chase/attack/combo state, path state
@@ -371,9 +380,9 @@ L4 may refine this list when the place instance can record deferred beats.
   `read_tri`/`ai_dist`, `goal-at` at Fiona's read and the chase step intact (the test also ran
   five times headless with `live-cross-state`); its trace records the step, wanted walk and path
   so a held or standing step is visible. The headless chase also checks that the body triangle
-  changes across the crossing and that, 30 frames later, `anim` equals the wanted motion. A
-  player handover (`seamless-go`) during his crossing ends with both in ST_012 and him still
-  drawn. The played room changes only at the crossing point;
+  changes across the crossing, that 30 frames later `anim` equals the wanted motion, and that
+  no `live-stuck` event is counted. A player handover (`seamless-go`) during his crossing ends
+  with both in ST_012 and him still drawn. The played room changes only at the crossing point;
   every crossing trace shows `fade=0.00`. The room, seam and layout checks are green on the same
   build. **Sean's checkpoint**: let Debilitas wander through a door between two rooms you can see
   - no pop, teleport or fade; watch 2 minutes (never scattered or lost); a chase through a
