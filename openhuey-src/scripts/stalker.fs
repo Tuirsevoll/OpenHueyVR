@@ -417,7 +417,7 @@ variable was-room   \ (the body's room before a placement: what the owner log co
 : place-here ( x y z yaw -- )   \ (S1: the body takes this room; said when that gives it a new owner)
     self body? if  self body-room  else  -1  then  was-room !
     {: yaw :}  cells>xyz place-at vec!
-    room-id  place-at my-floor @ v-tri-placed  place-at vec@ body-place  yaw cell>f body-turn  settle
+    s" place-here" move-why  room-id  place-at my-floor @ v-tri-placed  place-at vec@ body-place  yaw cell>f body-turn  settle
     room-id body-room!
     self body-room was-room @ <> if  my-model @ figure-placed  then ;
 : tick-frame ( -- )

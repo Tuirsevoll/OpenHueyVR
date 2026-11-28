@@ -114,5 +114,10 @@ T{ game:debilitas body-room -> castle-b1-1 }T
 hold-him
 [: pose ;] his
 check-drawn
+testing a base follow-through call in a seam room does not place him
+his-pos
+[: back-on-floor ;] his
+1 run-frames
+T{ his-moved? -> 0 }T
 full-suite
 test-summary

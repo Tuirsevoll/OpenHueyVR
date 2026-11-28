@@ -529,11 +529,16 @@ int roomseamless_actor_convert(int id, const Mat4 *T, int to_room) {
     Room *to = roomseamless_room(to_room);
     Vec3 p, head, point;
     float y;
-    int tri;
+    int tri, room_before;
+    float before[3];
 
     if (b == NULL || !b->has || to == NULL || T == NULL) {
         return 0;
     }
+    room_before = b->room;
+    before[0] = b->pos[0];
+    before[1] = b->pos[1];
+    before[2] = b->pos[2];
     p = mat4_point(T, vec3(b->pos[0], b->pos[1], b->pos[2]));
     tri = nav_tri(&to->nav, p, 8.0f);
     if (tri < 0) {
@@ -571,6 +576,7 @@ int roomseamless_actor_convert(int id, const Mat4 *T, int to_room) {
         actor_cut(a);
         trace_note((int)(a - gEngine.actors), "converted");
     }
+    hactor_note_move(id, room_before, before, "seam-convert");
     return 1;
 }
 
@@ -1375,6 +1381,39 @@ static int pair_matrix(const SeamlessPair *p, int from_is_a, int from_room, int 
     return roomlayout_between(from_room, to_room, T);
 }
 
+/* 1 if `from` and `to` are the two sides of a seam pair the layer can hand over between. The
+ * base-game door placements ask this before putting a body at an exit spot: on a seam doorway the
+ * body reaches the next room on foot instead. 0 in Original mode. */
+int roomseamless_seam_between(int from, int to) {
+    int i, a, b;
+    Mat4 T;
+
+    if (!seam_on() || from < 0 || to < 0 || from == to) {
+        return 0;
+    }
+    a = base_of(from);
+    b = base_of(to);
+    if (a == b) {
+        return 0;
+    }
+    pairs_load();
+    for (i = 0; i < sPairN; i++) {
+        const SeamlessPair *p = &sPair[i];
+
+        if (p->a == a && p->b == b) {
+            return pair_matrix(p, 1, from, to, &T);
+        }
+        if (p->b == a && p->a == b) {
+            return pair_matrix(p, 0, from, to, &T);
+        }
+    }
+    return 0;
+}
+
+int roomseamless_on(void) {
+    return seam_on();
+}
+
 /* The gate's own state, from what its scripts have applied: open 1, shut 0. ST_001 shows the
  * open / shut gate parts (groups $15 / $16); ST_002 shows its open part (group $1B). Until one
  * is shown it is treated as shut, so the asset's default cage place cannot open it early. A shut
@@ -1814,9 +1853,38 @@ static int world_pair(const ActiveSeam *s, int from, int to, Mat4 *wf, Mat4 *wt)
 
 /* ---- the handover ---- */
 
+/* S4: any body placement over 2 units in one go (or into another owner room) is reported with
+ * the word that asked for it. The body's own walk does not call this; the seam conversion marks
+ * itself `seam-convert` and is ignored. */
+static void live_move_note(int id, const char *why, int room_before, const float before[3]) {
+    HBody *b = hactor_body(id);
+    const char *name = hactor_name(id);
+    float dx, dy, dz, dist;
+
+    if (b == NULL || !b->has || id == gCamDir.player || (name != NULL && strncmp(name, "hewie", 5) == 0)) {
+        return;
+    }
+    if (why != NULL && strcmp(why, "seam-convert") == 0) {
+        return;
+    }
+    dx = b->pos[0] - before[0];
+    dy = b->pos[1] - before[1];
+    dz = b->pos[2] - before[2];
+    dist = sqrtf(dx * dx + dy * dy + dz * dz);
+    if (dist <= 2.0f && room_before == b->room) {
+        return;
+    }
+    slog("live-jump: frame=%ld id=%d name=%s why=%s owner=ST_%03X->ST_%03X "
+         "before=(%.2f %.2f %.2f) after=(%.2f %.2f %.2f) dist=%.2f tri=%d\n",
+         (long)gEngine.ticks, id, name != NULL ? name : "?", why != NULL ? why : "?",
+         room_before, b->room, before[0], before[1], before[2], b->pos[0], b->pos[1], b->pos[2],
+         dist, b->tri);
+}
+
 void roomseamless_reset(void) {
     int i;
 
+    hactor_set_move_hook(live_move_note);
     if (sInit) {
         nb_free_all("a new game");
     }
@@ -2651,6 +2719,7 @@ void roomseamless_tick(struct Engine *ee) {
     Engine *e = (Engine *)ee;
     int i;
 
+    hactor_set_move_hook(live_move_note);   /* (a test's free-play need not pass a new-game reset) */
     roomseamless_swap_after();   /* (the swap log's after picture: the frame's messages are in) */
     if (!sInit) {
         for (i = 0; i < SEAM_ACT_MAX; i++) {

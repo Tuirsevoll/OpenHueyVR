@@ -295,6 +295,19 @@ L4 may refine this list when the place instance can record deferred beats.
   path's end, which enters through `through`. When the played room changes while he is live,
   `room-changed` clears his path and goal, so he re-plans through the new doorway instead of
   running at the old spot.
+  **Base door placements are off for a seam**: `seam-between?` says when two rooms are the sides
+  of a live seam pair. `place-at-exit`, `come-through`, `walk-in`, `enter-her-room`,
+  `back-on-floor`, `placed-anywhere`, `stop-at-door`, `leave-door` and `barge-in` skip their
+  exit-spot / random placement for such a pair while the seamless layer is on; the body stays
+  where it is and the state goes on to `come-into-play`. Original mode and loading doors (not a
+  seam pair) take the old paths unchanged. `seam-came` marks a room reached on foot through a
+  seam; `came-by-seam?` also checks the room pair, so a stale/unset flag cannot re-enable a base
+  placement. A random `placed-anywhere` is never taken in a live room while the layer is on.
+  **Jump trace**: every `body-place` / `body-place-at` placement (and the cast's own) reports
+  through `live_move_note`. A move over 2 units or into another owner room logs
+  `live-jump: frame=... id=... name=... why=... owner=ST_...->ST_... before=(...) after=(...)
+  dist=... tri=...`; the body's own walk and the seam conversion (`why=seam-convert`) are not
+  logged.
   **Legs at a straddle**: `fit-legs` asks C for the floor the body is on (`live-leg-tri`). While
   its own triangle is valid that is it; once the body centre is past the opening and its triangle
   is gone, it returns the last owner-side floor the legs stood on, so the legs stay on the room

@@ -24,6 +24,15 @@ typedef struct HBody {
     float point[3];
 } HBody;
 
+/* S4 jump trace: a position write that is not the body's own walk or the seam conversion
+ * reports itself through this hook, with the word that asked for it. */
+typedef void (*HMoveHook)(int id, const char *why, int room_before, const float before[3]);
+void hactor_set_move_hook(HMoveHook fn);
+/* the next body-place's calling word (the Forth word marks itself before placing) */
+void hactor_move_why(const char *why);
+/* called after a body-place/body-place-at: the hook sees the reason and before place */
+void hactor_note_move(int id, int room_before, const float before[3], const char *fallback);
+
 /* actor `id`'s body (NULL: no such actor); the actor being run (-1: none) */
 HBody *hactor_body(int id);
 int hactor_self(void);

@@ -206,6 +206,11 @@ int roomseamless_live_door_stop(int exit);
  * a live doorway of that room. The scripts walk the body through this line; the C tick converts
  * it once the step's segment crosses the opening (see live_body_cross_tick). */
 int roomseamless_live_door_line(int exit, Vec3 *centre, Vec3 *normal, float *halfwidth);
+/* 1 if the seamless layer is on (not Original / --flat / the title), and if two rooms are the
+ * sides of a seam pair it can hand over between. The base door placements are skipped only for
+ * the latter. */
+int roomseamless_on(void);
+int roomseamless_seam_between(int from, int to);
 /* S4 legs: the floor triangle a live body's legs are fitted to. Its current triangle while that is
  * valid; while it straddles a live doorway (its own triangle gone) the last owner-side floor it
  * stood on, so the legs stay on the room its feet are still over instead of folding off the mesh.

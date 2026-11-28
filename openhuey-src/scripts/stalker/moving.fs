@@ -168,7 +168,8 @@ create plan-to /vec allot
 create sp-at /vec allot
 : put-at ( v -- )   \ (off the floor: his triangle kept)
     {: v :}  self body-tri {: tri :}
-    v vec@ body-place-at  self body-tri 0< if  room-id tri v vec@ body-place  then ;
+    s" put-at" move-why  v vec@ body-place-at
+    self body-tri 0< if  s" put-at-floor" move-why  room-id tri v vec@ body-place  then ;
 : walk-stride ( -- end? )
     my-path path-left? 0= if  true exit  then
     stride fdup f0< if  fdrop false exit  then  0.01e fmax
@@ -202,7 +203,7 @@ create kw-at /vec allot
     self body-tri dup 0< if  drop true exit  then
     nav-flags self body-mask and 0= if  true exit  then
     self body-tri my-at kw-at self body-mask walkable  dup 0< if  drop false exit  then
-    room-id swap dup tri-center body-place  my-path path-clear  true ;
+    s" keep-on-floor" move-why  room-id swap dup tri-center body-place  my-path path-clear  true ;
 
 \ Npc_StepToward: turned toward a point (past 45 degrees only turning, twice as fast); a stride
 \ at it - onto it when it is within the stride

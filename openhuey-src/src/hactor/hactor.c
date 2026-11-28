@@ -2,6 +2,7 @@
  * actor's body - where it is in the house, as anyone may read and only it may change - and the words for it. */
 #include "hactor.h"
 
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -26,6 +27,28 @@ void hactor_set_blow_at(int (*fn)(float out[3])) {
 static HBodyProxy sBodyProxy;
 void hactor_set_body_proxy(HBodyProxy fn) {
     sBodyProxy = fn;
+}
+
+/* S4: who moved a body, for the jump trace (a placement, not its own walk) */
+static HMoveHook sMoveHook;
+static char sMoveWhy[48];
+void hactor_set_move_hook(HMoveHook fn) {
+    sMoveHook = fn;
+}
+void hactor_move_why(const char *why) {
+    if (why == NULL) {
+        sMoveWhy[0] = 0;
+        return;
+    }
+    snprintf(sMoveWhy, sizeof(sMoveWhy), "%s", why);
+}
+void hactor_note_move(int id, int room_before, const float before[3], const char *fallback) {
+    const char *why = sMoveWhy[0] != 0 ? sMoveWhy : (fallback != NULL ? fallback : "body-place");
+
+    if (sMoveHook != NULL) {
+        sMoveHook(id, why, room_before, before);
+    }
+    sMoveWhy[0] = 0;   /* (one placement one reason) */
 }
 
 HBody *hactor_body(int id) { return sForth != NULL ? forth_actor_body(sForth, id) : NULL; }
@@ -63,6 +86,8 @@ static HBody *me(Forth *f, const char *what) {
 }
 PRIM(p_body_place) {   /* ( room tri -- ) ( F: x y z -- ) */
     HBody *a = me(f, "body-place (no actor is being run)");
+    int id = forth_actor_self(f), room_before = a->room;
+    float before[3] = {a->pos[0], a->pos[1], a->pos[2]};
 
     a->tri = (int)POP();
     a->room = (int)POP();
@@ -70,6 +95,7 @@ PRIM(p_body_place) {   /* ( room tri -- ) ( F: x y z -- ) */
     a->pos[1] = (float)forth_fpop(f);
     a->pos[0] = (float)forth_fpop(f);
     a->has = 1;
+    hactor_note_move(id, room_before, before, "body-place");
 }
 PRIM(p_body_turn) { me(f, "body-turn (no actor is being run)")->yaw = (float)forth_fpop(f); }   /* ( F: yaw -- ) */
 PRIM(p_body_size) {   /* ( F: radius height -- ) */
@@ -161,6 +187,17 @@ PRIM(p_body_mask) { PUSH(bodied(f, POP(), "body-mask")->mask); }
 PRIM(p_body_mask_store) { me(f, "body-mask! (no actor is being run)")->mask = (uint32_t)POP(); }   /* ( mask -- ) */
 PRIM(p_body_tri_store) { me(f, "body-tri! (no actor is being run)")->tri = (int)POP(); }   /* ( tri -- ) */
 PRIM(p_body_room_store) { me(f, "body-room! (no actor is being run)")->room = (int)POP(); }   /* ( room -- ) */
+PRIM(p_move_why) {   /* ( addr len -- ) the next body place is this word's */
+    Cell len = POP();
+    const char *addr = (const char *)(uintptr_t)POP();
+    char why[48];
+
+    if (len > 0 && len < (Cell)sizeof(why) && addr != NULL) {
+        memcpy(why, addr, (size_t)len);
+        why[len] = 0;
+        hactor_move_why(why);
+    }
+}
 PRIM(p_body_dims) {   /* ( id -- ) ( F: -- radius height ) */
     HBody *a = bodied(f, POP(), "body-dims");
 
@@ -181,6 +218,7 @@ void bind_hactor(Forth *f) {
         {"body-point-off", p_body_point_off, "( -- )"}, {"body-mask", p_body_mask, "( id -- mask )"},
         {"body-mask!", p_body_mask_store, "( mask -- )"}, {"body-tri!", p_body_tri_store, "( tri -- )"},
         {"body-room!", p_body_room_store, "( room -- )"},
+        {"move-why", p_move_why, "( addr len -- )"},
     };
     Vocab *saved = forth_current(f);
     size_t i;

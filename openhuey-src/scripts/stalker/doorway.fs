@@ -96,7 +96,11 @@ defer shoulder-past ( -- )   ' noop is shoulder-past
     let-door-go  out-over  0 barging !  0 entering !
     self body-tri dup 0< if  drop exit  then  nav-flags self body-mask and 0= if  exit  then
     e  my-at vec@ e door-side 0> if  in-front-use  else  from-behind-use  then  door-user-spot  {: tri F: x y z a :}
-    tri 0< 0= if  room-id tri x y z body-place  a body-turn  then ;
+    tri 0< 0= if
+        room-id e room-exit-leads drop  room-id swap seam-between? 0= if
+            s" leave-door" move-why  room-id tri x y z body-place  a body-turn
+        then
+    then ;
 
 \ ---- lined up at his spot for its animation (Pursuer_DoorLineUp, DoorGoThrough: from behind
 \ it, in front; one more - the animation that shuts it - while it is open), turned to its heading
@@ -217,7 +221,11 @@ create re-list 8 cells allot
     {: e :}  e making-for !
     my-at vec@ e door-side 0> if  in-front-use  else  from-behind-use  then  e kind-at open-way = 1 and +  door-use !
     e door-use @ door-user-spot  {: tri F: x y z a :}
-    tri 0< 0= if  room-id tri x y z body-place  a body-turn  then
+    tri 0< 0= if
+        room-id e room-exit-leads drop  room-id swap seam-between? 0= if
+            s" barge-in" move-why  room-id tri x y z body-place  a body-turn
+        then
+    then
     -1 barging !  $80 15 stalker-jolt  got-door ;
 : held-answer ( exit -- )   \ (`door-held`: the one he asked for at his spot; else the door he came in by)
     dup asked @ = if  drop got-door exit  then

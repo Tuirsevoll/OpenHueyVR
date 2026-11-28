@@ -90,8 +90,15 @@ enum: door-way  2 held-way barred-way open-way shut-way ;
 \ searches it ----
 create out-at /vec allot
 : settle ( -- )  my-model @ dup 0< if  drop  else  actor-settle  then ;   \ (put somewhere: his hanging parts afresh - Pursuer_Place's +0x850)
+: came-by-seam? ( -- flag )   \ S4: this room was reached through a live seam on foot
+    seam-came @ if  true exit  then
+    came-by @ dup 0< if  drop false exit  then
+    room-id swap room-exit-leads drop                       ( the room it leads back to )
+    room-id swap seam-between? ;
 : place-at-exit ( exit facing-in? -- ok? )  live-place-at-exit
+    s" place-at-exit" move-why
     {: e facing-in :}
+    room-id e room-exit-leads drop  room-id swap seam-between? if  false exit  then
     e 2 exit-spot dup 0< if  drop fdrop fdrop fdrop false exit  then  {: tri :}
     in-at vec!  e 0 exit-spot drop out-at vec!
     room-id tri in-at vec@ body-place  settle
@@ -99,12 +106,18 @@ create out-at /vec allot
 \ through a door into her room he comes from its doorway - the exit's spot 12 beyond it - turned
 \ in, and walks in (Pursuer_EnterRoom: Rooms_ExitTriIn, the exit's heading turned round)
 : come-through ( exit -- ok? )  live-come-through
-    {: e :}  e 1 exit-spot dup 0< if  drop fdrop fdrop fdrop false exit  then  {: tri :}
+    s" come-through" move-why
+    {: e :}
+    room-id e room-exit-leads drop  room-id swap seam-between? if  false exit  then
+    e 1 exit-spot dup 0< if  drop fdrop fdrop fdrop false exit  then  {: tri :}
     out-at vec!  e 2 exit-spot in-tri !  in-at vec!
     room-id tri out-at vec@ body-place  settle
     out-at in-at vec-heading body-turn  true ;
 : placed-anywhere ( -- )   \ (Actor_TeleportRandom: no exit to stand at)
     live-placed-anywhere
+    s" placed-anywhere" move-why
+    came-by-seam? if  exit  then
+    seamless-on? live-owner? and if  exit  then   \ (a live room: never a random place)
     random-tri dup 0< if  drop fiona body-tri  then
     dup 0< if  drop exit  then  room-id swap dup tri-center body-place  settle ;
 defer down-away ( -- )   ' noop is down-away   \ knocked out of health out of her sight (stalker/struck.fs)
@@ -156,6 +169,8 @@ defer to-door-on-entry ( exit -- )   ' drop is to-door-on-entry
 : on-exit-spot? ( -- flag )   \ (standing on one of the room's exits' door spots - its area)
     8 0 do  i exit-area dup 0 area-count within if  my-at vec@ area-in? if  true unloop exit  then  else  drop  then  loop  false ;
 : walk-in ( -- )   \ (come in: marked if onto an exit's spot - Pursuer_EnterRoom's Character_MarkObjects)
+    s" walk-in" move-why
+    came-by-seam? if  come-into-play exit  then
     0 entering !  on-exit-spot? if  -1 exit-marked !  then
     held-home? if   \ (held off into his own room: no walk in - on to the next exit, his route past it the room's
         come-into-play  came-by @ my-room exit-goal  dup 0< if  drop  else  route! drop  then  on-to-next-exit exit   \ Table3C)
@@ -199,6 +214,8 @@ defer to-door-on-entry ( exit -- )   ' drop is to-door-on-entry
     stalker-noise doors-id send pull-shut  -1 to-shut ! ;   \ (heard as his)
 
 : enter-her-room ( -- )   \ (into her room by the exit came-by: Pursuer_EnterRoom)
+    s" enter-her-room" move-why
+    came-by-seam? if  come-into-play exit  then
     came-by @ came-in-by
     came-by @ come-through 0= if  placed-anywhere  come-into-play exit  then
     room-id came-by @ room-exit-door door-kind open-way <> if   \ (a door not standing open: shut, held, locked)
@@ -210,16 +227,18 @@ defer to-door-on-entry ( exit -- )   ' drop is to-door-on-entry
 \ blow's hold (+0x14D0), the growl after a stumble (+0x16F5), unshaken (+0x16F7), a stop's wait (+0x1798)
 : door-passed ( -- )
     0 took !  0 by-her !  0 hold-off !  -1 cry !  0 growl-after !  0 unshaken !  0 stop-wait !
-    0 crossing !  0 cross-t !  0 cross-epoch !
+    0 crossing !  0 cross-t !  0 cross-epoch !  0 seam-came !
     freeze-t @ if  0 freeze-t !  unfrozen  then ;
 : stop-at-door ( exit -- )   \ S3: his room is live and his way led out: stand on its side of the door
     {: e :}
-    0 crossing !  0 cross-t !  0 cross-epoch !
+    0 crossing !  0 cross-t !  0 cross-epoch !  0 seam-came !
     e live-door-stop drop
     live-quiet? if
-        e 2 exit-spot dup 0< if  drop fdrop fdrop fdrop  e 0 exit-spot  then
-        dup 0< if  drop fdrop fdrop fdrop  else
-            {: tri F: x y z :}  room-id tri x y z body-place  settle
+        room-id e room-exit-leads drop  room-id swap seam-between? 0= if
+            e 2 exit-spot dup 0< if  drop fdrop fdrop fdrop  e 0 exit-spot  then
+            dup 0< if  drop fdrop fdrop fdrop  else
+                {: tri F: x y z :}  s" stop-at-door" move-why  room-id tri x y z body-place  settle
+            then
         then
     then
     0 out-going !  0 wandering-out !  -1 making-for !  -1 asked !  -1 door-use !  -1 door-script !
@@ -250,6 +269,7 @@ create cross-spot /vec allot
     s" cross-done" cross-say
     0 crossing !
     door-passed
+    -1 seam-came !
     cross-exit-to @ came-by !
     1 door-i +!
     -1 making-for !  0 knock-t !  0 entering !  0 barging !  0 out-going !  0 wandering-out !
@@ -288,7 +308,7 @@ create cross-spot /vec allot
     my-at v.x sf@ nx 1.2e f* f+
     my-at v.y sf@
     my-at v.z sf@ nz 1.2e f* f+
-    body-place-at
+    s" cross-step" move-why  body-place-at
     mode-walk play ;
 : cross-door ( -- )
     cross-exit @ live-door-line 0= if
@@ -321,7 +341,7 @@ create cross-spot /vec allot
 : cross-start ( e room' exit' -- )
     cross-exit-to !  cross-room !  cross-exit !
     cross-room @ goal-room !
-    -1 crossing !  0 cross-t !
+    -1 crossing !  0 cross-t !  0 seam-came !
     room-epoch cross-epoch !
     cross-go  s" cross-start" cross-say ;
 : live-cross-room? ( room' -- flag )
@@ -552,6 +572,8 @@ create fs-a /vec allot  create fs-b /vec allot
     after-her-gone ;
 : back-on-floor ( -- )
     live-back-on-floor
+    s" back-on-floor" move-why
+    came-by-seam? if  come-into-play exit  then
     making-for @ 0< 0=  to-door f@ 80e f<= and if
         making-for @ false place-at-exit if  come-into-play exit  then
     then
