@@ -313,6 +313,19 @@ L4 may refine this list when the place instance can record deferred beats.
   is gone, it returns the last owner-side floor the legs stood on, so the legs stay on the room
   its feet are still over rather than folding off the mesh. After C converts, the body's target
   triangle is returned first and the legs fit the target floor.
+  **After the crossing**: `cross-done` sets `seam-came` and `seam-floor-t` (120 frames).
+  `keep-on-floor` then calls `seam-floor!` instead of its usual nearest-triangle search: that
+  clamps the body onto the triangle the crossing gave it and sets its target-floor height. The
+  converted triangle is valid by construction (`navmesh_find` made it), but its doorway flags are
+  blocked for the body's mask - the old `keep-on-floor` treated that as "find the nearest free
+  triangle" and could snap the body a room away. The seam room never takes that search. The
+  conversion also resets the human-leg height easing (`actor_cut`: new height, `fitted` cleared),
+  so a local floor height change (e.g. 50 in one room, 0 in the next) cannot fold the legs across
+  rooms.
+  **Hewie on a handover**: `hewie.fs`'s `on arrived` calls `seamless-hewie-here?` for a nearby
+  Hewie; C's `roomseamless_hewie_here` converts him with the handover matrix. The swap log now
+  names that move `Hewie came with the handover (S4)` instead of `UNEXPECTED`, so it is no longer
+  counted as an unexplained local-position change.
   **Trace**: every crossing logs `live-trace: cross-start|cross-done|cross-offscreen|
   cross-offscreen-done id= name= owner=ST_... tri= pos=(...) goal=ST_... local=(...) fade=...
   alpha=... doorway-fade=...`; `cross-start`'s local is the owner-side approach, `cross-done`'s is
