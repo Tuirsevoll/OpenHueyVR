@@ -232,6 +232,52 @@ L4 may refine this list when the place instance can record deferred beats.
   floor for 90 ticks while the played room remains `ST_012` and Fiona's body does not move; a
   forced `through` of ST_011 exit 0 stops him there with his owner unchanged.
 
+- **S4 - one body crosses a doorway on foot**: a stalker whose step takes him through a live
+  doorway or seam carries on into the room beyond; he is not teleported, faded or snapped. The
+  **C tick** (`roomseamless.c`'s `live_body_cross_tick`) keeps each body's owner-local place from
+  the previous tick (`sLiveStep`). Each tick, outside any live context (I5), it tests that
+  segment against the opening in the body's **owner** frame: the segment must start on the room's
+  side and end past the plane, and the point where it crosses must be inside the opening (across
+  its width and between its floor and lintel) - a wall beside the doorway, a shut door or a shut
+  gate never convert. The remembered place is reset by a teleport, a placement, an owner change,
+  or a move of more than 25 units, so nothing is converted twice or from stale history. A valid
+  crossing is converted exactly once with the pair matrix (`roomseamless_actor_convert`: owner,
+  tri, the stored place, the drawn model's place; the caches are cut) and logged
+  `inv: cross id=... name=... from=ST_...->ST_... at=(...) reason=the body's own step through the
+  opening`. **It is not a swap**: the played room does not change (I4), no `roomseamless_go` is
+  called and the swap log is not touched. (If a real swap's after picture sees an owner change a
+  crossing made in the two ticks before, its `changed ... why=` line names
+  `the body's own crossing (S4)` instead of `UNEXPECTED`.) Fiona is excluded (her doorway is the
+  handover) and
+  Hewie is left to L9. `roomseamless_live_room` now also counts the played room while a
+  neighbour's context has `gEngine.room`, so the script's live-set test is right inside a
+  context.
+  **The script side** (`stalker/travel.fs`): `through` first asks whether both its own room and
+  the target room are live and the room being run is its owner room (the played room, or a
+  neighbour whose context is active). If so it starts a crossing instead of the old teleport:
+  `cross-go` asks C for the exact opening line in the owner frame (`live-door-line`), walks to a
+  point 4 units on the owner side of the line (a normal path; the body's own floor), then
+  `cross-door` takes the line's middle, normal and half-width and `cross-step` moves him 1.2 units
+  along the normal per frame. That is his own walk, not a teleport; the C tick converts as the
+  segment crosses. `crossing` holds the mode and search logic off him while he does it; the
+  ordinary `keep-on-floor` snap is skipped too (the doorway floor can be barred to him - it put
+  him back on a random triangle otherwise). Once C has put his body in the target room,
+  `cross-done` does the route's bookkeeping (`door-i`, `came-by`, the door state), keeps the
+  lead/cry state (no `come-in`, so a door does not look like a new detection), resets the
+  after-her clock when he is back in her room and hands him to `come-into-play`; into another
+  drawn neighbour he searches on. A target that is not live, a context that is not his own, or
+  Original mode still take S3's `stop-at-door` or the base game's old path - `--flat` and
+  Original are untouched. A crossing that cannot be converted (no floor, a wall, or the 30-frame
+  timer) stops him on his own side, again with the S3 stop line; nothing is forced.
+  Checked headless (`rooms_test_live_stalker`, `HGA_SEAM_FLAT=1`): the story stalker walks
+  ST_011 exit 1 -> ST_012 (the `inv: cross` line above, from (59.88, 0, -0.48)) and back
+  ST_012 exit 1 -> ST_011 (from (-44.70, 0, 45.50)); the played room stays ST_012, Fiona's body
+  room stays ST_012, he is drawn in each room he ends in, and the S3 non-drawn exit still stops.
+  The room, seam and layout checks are green on the same build. **Sean's checkpoint**: let
+  Debilitas wander through a door between two rooms you can see - no pop, teleport or fade;
+  watch 2 minutes (never scattered or lost); R1-R6.
+
+
 ## Still open
 
 - **S1's answer, for the decision**: a drawn neighbour has a figure only if its own room's script
@@ -243,8 +289,11 @@ L4 may refine this list when the place instance can record deferred beats.
 - L5 partitioning the actor frame and message delivery by owner context (S3 is the narrow case:
   only the story stalker's tick, never its messages or the other actors).
 - L6 stalker/figure story-state guards.
-- L7 cross-room paths and two-segment senses.
-- L8 `live_body_cross` and removal of live-room doorway/exit teleports.
+- L7 cross-room paths and two-segment senses (S4 walks a body to its own side of the opening;
+  the chase's doorway target is S5).
+- L8 `live_body_cross`: **S4 (done)** for a body's own step through a live doorway - converted in
+  its owner frame, logged `inv: cross`, never a swap. The old off-screen doorway/exit teleports
+  remain for rooms that are not drawn, Original mode and Hewie (L9).
 - L9 Hewie's cross-room follow.
 - L10 drop-out, saves and performance measurement.
 

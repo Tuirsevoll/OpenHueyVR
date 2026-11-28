@@ -221,6 +221,11 @@ state: stalker-state
   cell field powder-loops  cell field powder-how  cell field go-pull
   cell field exit-marked   \ came into her room onto an exit's door spot - till she next changes room (Character_MarkObjects: the groups' +1)
   cell field in-tri  /vec field in-at
+  \ S4: his body's own step through a live doorway (stalker/travel.fs): the opening's line in his
+  \ owner room, the target room and its exit, and the frames left before the step is given up
+  cell field crossing  cell field cross-exit  cell field cross-room  cell field cross-exit-to
+  /vec field cross-at  /vec field cross-n  cell field cross-t
+  1 floats field cross-half
   cell field dog-trust          \ Hewie's trust as he tells it (+0xF35CC: how long he keeps a stalker busy)
   cell field in-attack          \ in what he picked from his tables (Pursuer_BehaviourAttack: its own rules till it is over)
   \ the powder's clouds (Effect79FF0: one each time he is powdered, gone once he is not): frames

@@ -149,7 +149,7 @@ create figure-pck 32 allot   create figure-tex 32 allot
     unheld  0 apart !  0 link-t !  out-over  -1 held-door !  0 entering !  0 barging !  -1 push-exit !  0 hunting-dog !  0 stun-t !  0 raging !  0 bitten !  held-by-dog bite-how !  0 dog-t !  0 at-dog !
     my-kind @ kind39-kind = if  -1 raging !  then   \ (Kind39_Activate: in a rage from its start - its stance and walk; before 0.2.42 never)
     away? 0= if  search-start  then ;
-: go-out ( -- )  let-her-go  let-door-go  out-over  forget-leads  0 in-game !  0 was-live !  body-off  0 him act.visible l! ;
+: go-out ( -- )  let-her-go  let-door-go  out-over  forget-leads  0 crossing !  0 in-game !  0 was-live !  body-off  0 him act.visible l! ;
 
 \ ---- the summoner (summoner.fs): told where he is each frame while in slot 2; brought in by it
 \ out of sight (Pursuer_IntoRoomByEvent): by a noise after her, else waiting about - with a plan
@@ -219,7 +219,7 @@ $1300 constant gesture-anims
     script-held @ if  held-frame exit  then
     away? if  away  pose  tell-danger  exit  then
     thaw  hurt-down  senses  door-watch  modes  dog-temper  shut-behind  ladder-watch
-    played? if  keep-on-floor 0= if  placed-anywhere  then  then
+    played? if  crossing? 0= if  keep-on-floor 0= if  placed-anywhere  then  then  then
     step @ ?dup if  execute  then   \ (his search waits while he reels - struck, down: the original's behaviour is
     reeling @ 0= if  search  then  played? looking   \ only picked at a step's end; then Pursuer_Think's head)
     played? growls @ and if  growl  then
@@ -475,7 +475,7 @@ behaviour stalking
       cond @ down-cond =  in-game @ and if   \ (down: lying as he was, his time down to run)
           lying-front-anim lie-anim !  lie-anim @ play-now  lying down-stage !  -1 reeling !  ['] downed step!
       then ;
-  on stalker-restore ( hp mode -- )  mode!  hp ! ;
+  on stalker-restore ( hp mode -- )  0 crossing !  0 cross-t !  mode!  hp ! ;
   on noclip ( on -- )  dup 0<> noclipped !  if  0  else  my-floor @  then  body-mask! ;   \ (the story's 0x20: through blocked floor - at doors)
   on drawn-to ( tri i away? -- )  in-game @ if  doll-check  else  drop 2drop  then ;
   on stalker-hunt ( -- )  in-game @ if  heading-for-her mode!  away? 0= if  search-again  then  then ;

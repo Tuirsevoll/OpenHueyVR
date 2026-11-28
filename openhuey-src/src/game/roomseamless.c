@@ -145,6 +145,16 @@ static int sCtxBlockersN;
 static int sCtxBlockersHeld;
 static long sDoorStopAt[HACTOR_MAX];   /* (a stalker's door stop said once a while) */
 static int sDoorStopExit[HACTOR_MAX];
+/* S4: a body's own step through a live doorway. The previous tick's owner-local place, per body;
+ * the segment from it to this tick's place is tested against the opening (a segment test, not a
+ * side remembered over time): a teleport or a placement resets it. */
+typedef struct LiveStep {
+    int have, room;
+    Vec3 at;
+} LiveStep;
+static LiveStep sLiveStep[HACTOR_MAX];
+static long sCrossTick[HACTOR_MAX];   /* (S4: the tick a body's owner last changed by its own step) */
+static int sCrossTo[HACTOR_MAX];
 /* I5 swap log: the actors within two rooms of Fiona before a played-room change, and the same
  * actors after it (flushed after the frame's messages, when she has been placed). */
 #define SWAP_LOG_MAX HACTOR_MAX
@@ -185,6 +195,7 @@ static float door_swing(const Room *r, int exit);
 static int live_follow_start(int actor, const ActiveSeam *s, Room *nb);
 static int base_of(int room);   /* (S1's adjacency test, defined with the pairs) */
 static void pairs_load(void);
+static void live_body_cross_tick(Engine *e);   /* (S4: the body's own step through an opening) */
 
 /* navmesh_find writes its height unconditionally: a lookup with no height wanted */
 static int nav_tri(const NavMesh *n, Vec3 p, float climb) {
@@ -284,7 +295,10 @@ int roomseamless_actor_model(int id) {
 }
 
 int roomseamless_live_room(int room) {
-    return room >= 0 && (room == gEngine.room.id || roomseamless_is_neighbour(room));
+    /* (S4: the played room is live even while a neighbour's context has gEngine.room) */
+    return room >= 0 && (room == gEngine.room.id ||
+                         (sCtxDepth != 0 && room == sCtxPlayed) ||
+                         roomseamless_is_neighbour(room));
 }
 
 int roomseamless_room_neighbour(int room) {
@@ -1811,6 +1825,9 @@ void roomseamless_reset(void) {
     memset(sLiveHoldAt, 0, sizeof(sLiveHoldAt));
     memset(sForceHide, 0, sizeof(sForceHide));
     memset(sBoundModel, 0, sizeof(sBoundModel));   /* (every behaviour says its model again as it loads) */
+    memset(sLiveStep, 0, sizeof(sLiveStep));       /* (S4: no step is remembered across a new game) */
+    memset(sCrossTick, 0, sizeof(sCrossTick));
+    memset(sCrossTo, 0, sizeof(sCrossTo));
     memset(sTraceSkip, 0, sizeof(sTraceSkip));
     memset(sTraceLastRoom, 0xFF, sizeof(sTraceLastRoom));   /* (-1: a fresh first place) */
     for (i = 0; i < FOLLOW_MAX; i++) {
@@ -2436,8 +2453,12 @@ void roomseamless_swap_after(void) {
         moved = now.owner != was->owner || vec3_len(vec3_sub(now.pos, was->pos)) > 0.001f;
         if (moved) {
             const char *why = now.id == gCamDir.player ? "the player's own crossing"
-                              : now.owner != was->owner ? "UNEXPECTED: an actor's owner changed"
-                                                        : "UNEXPECTED: an actor's local position changed";
+                              : now.owner != was->owner
+                                  ? (sCrossTo[now.id] == now.owner && sCrossTick[now.id] != 0 &&
+                                     gEngine.ticks - sCrossTick[now.id] <= 2
+                                         ? "the body's own crossing (S4)"
+                                         : "UNEXPECTED: an actor's owner changed")
+                                  : "UNEXPECTED: an actor's local position changed";
             changed++;
             slog("inv: swap ST_%03X->ST_%03X changed id=%d name=%s owner=ST_%03X->ST_%03X "
                  "local=(%.2f %.2f %.2f)->(%.2f %.2f %.2f) why=%s\n",
@@ -2535,8 +2556,9 @@ void roomseamless_tick(struct Engine *ee) {
         }
     }
     if (!e->paused && !e->still && !gCamDir.scene) {
-        /* L1 base: no live-set tick and no follower; the room scripts' original off-screen
-         * behaviour runs until the live-room context exists (L2/L5). */
+        /* S4: a body's own step through a live doorway (the actor frames have run, and every live
+         * context has been left: a conversion is never made inside one) */
+        live_body_cross_tick(e);
     }
     trace_tick(e);
     /* a crossing's hold is one frame: released if its `seam-through` never arrived */
@@ -3088,6 +3110,189 @@ int roomseamless_live_door_stop(int exit) {
     }
     return 1;
 }
+
+/* S4: the exact line of a live doorway in `owner`'s frame: the played room's own opening, or a
+ * neighbour's side of it through the pair transform (played -> neighbour, its normal turned round
+ * because the owner's way out points at the played room). The width and height are the opening's.
+ * 1 if it is a live doorway of that room; `exit` gets the owner-side exit. */
+static int live_owner_line(const ActiveSeam *a, int owner, Doorway *d, int *exit) {
+    if (a == NULL || d == NULL || !a->t_ok) {
+        return 0;
+    }
+    if (owner == gEngine.room.id) {
+        *d = a->line;
+        if (exit != NULL) {
+            *exit = a->my_exit;
+        }
+        return 1;
+    }
+    if (owner != a->other) {
+        return 0;
+    }
+    *d = a->line;
+    d->centre = mat4_point(&a->t_ab, a->line.centre);
+    d->normal = vec3_norm(vec3_scale(turn_vec(&a->t_ab, a->line.normal), -1.0f));
+    d->tangent = vec3(-d->normal.z, 0.0f, d->normal.x);
+    if (exit != NULL) {
+        *exit = a->other_exit;
+    }
+    return 1;
+}
+
+
+/* S4: one body's own step through a live doorway. The segment from its place last tick to its place
+ * now is tested against the owner room's opening: it must start on the room's side and end past the
+ * plane, and the point where it crosses must be inside the opening (across its width, between its
+ * floor and its lintel) - a wall beside the doorway, a shut door and a shut gate never convert.
+ * Then it is converted once with the pair matrix (owner and tri set, the stored place converted),
+ * which is the only owner change a crossing makes: the played room is Fiona's alone (I4), and no
+ * swap is begun. Run outside any context (I5); a context left up is a bug and nothing is converted
+ * in it. A teleport, placement or owner change resets the remembered place. */
+static void live_body_cross_tick(Engine *e) {
+    int id, k;
+
+    if (sCtxDepth != 0) {
+        return;
+    }
+    for (id = 0; id < HACTOR_MAX; id++) {
+        HBody *b = hactor_body(id);
+        LiveStep *s = &sLiveStep[id];
+        const char *name;
+        Vec3 p;
+
+        if (b == NULL || !b->has) {
+            s->have = 0;
+            continue;
+        }
+        name = hactor_name(id);
+        if (name == NULL) {
+            name = "";
+        }
+        if (id == gCamDir.player || strncmp(name, "hewie", 5) == 0) {
+            s->have = 0;   /* (hers is the handover; his is L9) */
+            continue;
+        }
+        if (!roomseamless_live_room(b->room)) {
+            s->have = 0;
+            continue;
+        }
+        p = vec3(b->pos[0], b->pos[1], b->pos[2]);
+        if (!s->have || s->room != b->room || vec3_len(vec3_sub(p, s->at)) > 25.0f) {
+            s->have = 1;   /* (a fresh place, or a teleport/placement: nothing crossed) */
+            s->room = b->room;
+            s->at = p;
+            continue;
+        }
+        for (k = 0; k < sActN; k++) {
+            ActiveSeam *a = &sAct[k];
+            Doorway d;
+            Vec3 hit, tangent;
+            Mat4 t;
+            float d0, d1, frac, across, up;
+            int from_room = b->room, owner_exit = -1, to_room = -1;
+            const Room *from, *to;
+
+            if (b->room == e->room.id) {
+                if (!roomseamless_is_neighbour(a->other)) {
+                    continue;
+                }
+                if (!live_owner_line(a, b->room, &d, &owner_exit)) {
+                    continue;
+                }
+                t = a->t_ab;
+                to_room = a->other;
+            } else if (b->room == a->other) {
+                if (!live_owner_line(a, b->room, &d, &owner_exit)) {
+                    continue;
+                }
+                t = a->t_ba;
+                to_room = e->room.id;
+            } else {
+                continue;
+            }
+            if (fabsf(s->at.y - d.centre.y) > SEAMLESS_LEVEL || fabsf(p.y - d.centre.y) > SEAMLESS_LEVEL) {
+                continue;   /* (another floor's doorway at the same place on the map) */
+            }
+            from = roomseamless_room(from_room);
+            to = roomseamless_room(to_room);
+            if (from == NULL || to == NULL) {
+                continue;
+            }
+            if (owner_exit >= 0 && owner_exit < ROOM_DOORS && from->doors[owner_exit].present &&
+                door_swing(from, owner_exit) < SEAMLESS_DOOR_OPEN) {
+                continue;   /* (the leaf on this side stands shut) */
+            }
+            if (gateway_open(from, owner_exit) != 1) {
+                continue;   /* (a gate the story has not opened: no way through) */
+            }
+
+            /* the segment from the remembered place to this one, against the plane: both points
+             * at the opening's floor level, the first on this room's side and the second past it */
+            d0 = vec3_dot(vec3_sub(s->at, d.centre), d.normal);
+            d1 = vec3_dot(vec3_sub(p, d.centre), d.normal);
+            if (!(d0 <= 0.0f && d1 > 0.0f) || d1 - d0 < 0.001f) {
+                continue;
+            }
+            frac = d0 / (d0 - d1);
+            hit = vec3_add(s->at, vec3_scale(vec3_sub(p, s->at), frac));
+            tangent = d.tangent;
+            across = vec3_dot(vec3_sub(hit, d.centre), tangent);
+            up = hit.y - d.centre.y;
+            if (fabsf(across) > d.halfwidth + 0.01f || up < -2.0f || up > d.height + 2.0f) {
+                continue;   /* (a wall beside the opening, or its lintel: not a way through) */
+            }
+            if (roomseamless_actor_convert(id, &t, to_room)) {
+                slog("inv: cross id=%d name=%s from=ST_%03X->ST_%03X at=(%.2f %.2f %.2f) "
+                     "reason=the body's own step through the opening\n", id, name[0] != 0 ? name : "?",
+                     from_room, to_room, b->pos[0], b->pos[1], b->pos[2]);
+                s->have = 0;
+                sCrossTick[id] = gEngine.ticks == 0 ? 1 : gEngine.ticks;
+                sCrossTo[id] = to_room;
+                break;
+            }
+            slog("live: %s's step crosses ST_%03X->ST_%03X at the opening but has no floor there: "
+                 "it stays in its room\n", name[0] != 0 ? name : "a body", from_room, to_room);
+        }
+        if (s->have) {
+            s->at = p;
+            s->room = b->room;
+        }
+    }
+}
+
+int roomseamless_live_door_line(int exit, Vec3 *centre, Vec3 *normal, float *halfwidth) {
+    int k;
+
+    if (!seam_on() || centre == NULL || normal == NULL) {
+        return 0;
+    }
+    if (sCtxDepth != 0 && sCtxRoom != NULL && sCtxRoom->id != sCtxPlayed) {
+        for (k = 0; k < sActN; k++) {
+            if (sAct[k].other == sCtxRoom->id && sAct[k].t_ok && sAct[k].other_exit == exit) {
+                *centre = mat4_point(&sAct[k].t_ab, sAct[k].line.centre);
+                *normal = vec3_norm(vec3_scale(turn_vec(&sAct[k].t_ab, sAct[k].line.normal), -1.0f));
+                if (halfwidth != NULL) {
+                    *halfwidth = sAct[k].line.halfwidth;
+                }
+                return 1;
+            }
+        }
+        return 0;
+    }
+    {
+        ActiveSeam *s = act_for_exit(exit);
+        if (s != NULL && s->t_ok) {
+            *centre = s->line.centre;
+            *normal = s->line.normal;
+            if (halfwidth != NULL) {
+                *halfwidth = s->line.halfwidth;
+            }
+            return 1;
+        }
+    }
+    return 0;
+}
+
 
 /* A body read inside a live room: its owner position converted into the context room. The real
  * body is never written. Fiona in the played room and a body in the context room are the common

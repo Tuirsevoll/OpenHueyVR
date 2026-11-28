@@ -210,9 +210,11 @@ defer to-door-on-entry ( exit -- )   ' drop is to-door-on-entry
 \ blow's hold (+0x14D0), the growl after a stumble (+0x16F5), unshaken (+0x16F7), a stop's wait (+0x1798)
 : door-passed ( -- )
     0 took !  0 by-her !  0 hold-off !  -1 cry !  0 growl-after !  0 unshaken !  0 stop-wait !
+    0 crossing !  0 cross-t !
     freeze-t @ if  0 freeze-t !  unfrozen  then ;
 : stop-at-door ( exit -- )   \ S3: his room is live and his way led out: stand on its side of the door
     {: e :}
+    0 crossing !  0 cross-t !
     e live-door-stop drop
     live-quiet? if
         e 2 exit-spot dup 0< if  drop fdrop fdrop fdrop  e 0 exit-spot  then
@@ -228,8 +230,85 @@ defer to-door-on-entry ( exit -- )   ' drop is to-door-on-entry
     else
         stand
     then ;
+\ ---- S4: on foot through a live doorway ----
+\ Both his own room and the one beyond are drawn: he walks to the opening on his owner room's
+\ floor, then steps through it along the opening's own normal, and the C side converts his owner
+\ once the step's segment crosses the opening. The played room is Fiona's alone (I4): a crossing
+\ never swaps it, and it is never placed at the far side (no `enter-her-room`/`come-through`).
+create cross-spot /vec allot
+: crossing-now? ( -- flag )  crossing @ 0<> ;
+' crossing-now? is crossing?
+: cross-done ( -- )
+    0 crossing !
+    door-passed
+    cross-exit-to @ came-by !
+    1 door-i +!
+    -1 making-for !  0 knock-t !  0 entering !  0 barging !  0 out-going !  0 wandering-out !
+    0 cross-t !
+    my-room room-id = if
+        my-mode @ after-her = if  after-t  then
+        come-into-play exit
+    then
+    search-again ;
+: cross-step ( -- )
+    crossing @ 0= if  exit  then
+    live-ctx?  my-room room-id <>  and if
+        0 crossing !  0 cross-t !  ['] noop step !  exit   \ (I5: a real swap inside the context wins)
+    then
+    self body-room cross-room @ = if  cross-done exit  then
+    -1 cross-t +!
+    cross-t @ 0< if  cross-exit @ stop-at-door exit  then
+    cross-at vec@ {: F: cx cy cz :}
+    cross-n vec@ {: F: nx ny nz :}
+    my-at v.x sf@ cx f-  my-at v.z sf@ cz f-  {: F: dx dz :}
+    dz nx f*  dx nz f* f-  fabs  cross-half f@ f> if  cross-exit @ stop-at-door exit  then
+    my-at v.x sf@ nx 1.2e f* f+
+    my-at v.y sf@
+    my-at v.z sf@ nz 1.2e f* f+
+    body-place-at
+    mode-walk play ;
+: cross-door ( -- )
+    cross-exit @ live-door-line 0= if
+        fdrop fdrop fdrop fdrop fdrop fdrop  cross-exit @ stop-at-door exit
+    then
+    {: F: cx cy cz nx nz half :}
+    cx cy cz cross-at vec!  nx 0e nz cross-n vec!  half cross-half f!
+    30 cross-t !
+    -1 crossing !
+    0 step-done !  0 step-t !
+    mode-walk play
+    ['] cross-step step! ;
+: cross-walking ( -- )
+    walking
+    step-done @  my-path path-left? 0=  or if  cross-door  then ;
+: cross-go ( -- )
+    cross-exit @ live-door-line 0= if
+        fdrop fdrop fdrop fdrop fdrop fdrop  cross-exit @ stop-at-door exit
+    then
+    {: F: cx cy cz nx nz half :}
+    cx nx 4e f* f-  cy  cz nz 4e f* f-  nav-tri
+    dup 0< if  drop  cross-exit @ stop-at-door exit  then
+    {: tri :}
+    tri goal-tri !
+    cx nx 4e f* f-  cy  cz nz 4e f* f-  goal-at vec!
+    cross-spot goal-at vec-copy
+    goal-tri @ goal-at plan 0> 0= if  cross-exit @ stop-at-door exit  then
+    my-at cross-spot vec-dist 6e f< if  cross-door exit  then
+    mode-walk play  ['] cross-walking step! ;
+: cross-start ( e room' exit' -- )
+    cross-exit-to !  cross-room !  cross-exit !
+    -1 crossing !  0 cross-t !
+    cross-go ;
+: live-cross-room? ( room' -- flag )
+    {: r :}
+    r room-live?
+    my-room room-live? and
+    live-ctx?  my-room room-id =  or  and ;
 : through ( exit -- )
     {: e :}  my-room e room-exit-leads {: room' exit' :}
+    room' 0>=  room' my-room <>  and  room' live-cross-room?  and
+    if  e room' exit' cross-start exit  then
+
     room' 0>=  room' my-room <>  and  no-go-while-live?  and if
         e stop-at-door exit   \ (his own room is live: no go-through, no swap)
     then

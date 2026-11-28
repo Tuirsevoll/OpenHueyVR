@@ -127,7 +127,9 @@ enum: search-phase#  no-search to-stop at-the-stop ;
     1 route-next +!  0 stop-wait !
     route-next @ route-end @ < 0= if  -1 route-done !  then
     at-the-stop search-phase !  searched ;
+defer crossing? ( -- flag )   ' false is crossing?   \ (S4: his body is walking through a live doorway: stalker/travel.fs)
 : search ( -- )   \ (each frame, after his step)
+    crossing? if  exit  then   \ (S4: the body's own step through a live doorway has the frame)
     search-phase @ case
         to-stop of
             stop-wait @ if  -1 stop-wait +!  stop-wait @ 0= if  -1 step-done !  then  then
@@ -211,6 +213,8 @@ create drawn-at /vec allot
 : modes ( -- )
     here-played? 0= if  exit  then
     down-waits? if  exit  then
+    crossing? if  exit  then   \ (S4: his body's own step through a live doorway - no mode change)
+
     at-a-ladder? if  exit  then   \ (to a ladder or on it: over first)
     reeling @ at-dog @ or if  exit  then   \ (struck: his reaction first; after Hewie)
     entering @ if  exit  then   \ (coming in by a shut door: in first - opened, or barged open: action $C)

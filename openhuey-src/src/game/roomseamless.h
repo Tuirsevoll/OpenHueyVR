@@ -196,6 +196,12 @@ int roomseamless_live_point(Vec3 p, Vec3 *out);
  * on that room's side (the script moves it there); this logs it once a room/exit, and 1 says
  * this was the logged attempt. */
 int roomseamless_live_door_stop(int exit);
+/* S4: the exact line of a live doorway `exit` in the room being run now - the played room, or the
+ * neighbour whose context is active (its owner's side) - for a body's own step through it. 1 and
+ * the opening's middle and its outward normal (owner room -> the other room); 0 if `exit` is not
+ * a live doorway of that room. The scripts walk the body through this line; the C tick converts
+ * it once the step's segment crosses the opening (see live_body_cross_tick). */
+int roomseamless_live_door_line(int exit, Vec3 *centre, Vec3 *normal, float *halfwidth);
 /* Forth body reads: convert a body into the active live room; never write the real body */
 int roomseamless_live_body_proxy(int id, HBody *out);
 void roomseamless_live_probe(int id);
