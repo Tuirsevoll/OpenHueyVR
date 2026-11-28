@@ -9,6 +9,21 @@ IN: stalker.travel
 USING: engine game-state actors messages common facts flag-names paths vectors doors stalker-names stalker.state stalker.senses stalker.moving stalker.search stalker.tables stalker.anims stalker.spots ;
 
 : my-room ( -- room )  self body-room ;
+\ S3: his owner room is live - the played room, or one drawn beside it. Only the story's stalker
+\ (in-game, not a scene's figure) ticks this way.
+: live-owner? ( -- flag )
+    in-game @ 0= if  false exit  then
+    self body? 0= if  false exit  then
+    my-room room-live? ;
+: owner-elsewhere? ( -- flag )
+    live-owner? 0= if  false exit  then
+    my-room room-id <> ;
+\ while his own room is live a door's `through` and a swap are not his: inside its context
+\ live-quiet? says so, outside it a handler sees the owner room drawn beside the played one.
+\ away? stays "not the played room", so handlers outside the tick refuse a grip/blow as before.
+: no-go-while-live? ( -- flag )
+    live-quiet? if  true exit  then
+    owner-elsewhere? ;
 : away? ( -- flag )  in-game @ if  my-room room-id <>  else  false  then ;
 \ his own rooms (vtable +0x314: Debilitas $20 and $02 - his lair; Daniella none)
 : own-room? ( -- flag )  my-room dup own-a @ =  swap own-b @ =  or  own-a @ 0< 0= and ;
@@ -196,8 +211,28 @@ defer to-door-on-entry ( exit -- )   ' drop is to-door-on-entry
 : door-passed ( -- )
     0 took !  0 by-her !  0 hold-off !  -1 cry !  0 growl-after !  0 unshaken !  0 stop-wait !
     freeze-t @ if  0 freeze-t !  unfrozen  then ;
+: stop-at-door ( exit -- )   \ S3: his room is live and his way led out: stand on its side of the door
+    {: e :}
+    e live-door-stop drop
+    live-quiet? if
+        e 2 exit-spot dup 0< if  drop fdrop fdrop fdrop  e 0 exit-spot  then
+        dup 0< if  drop fdrop fdrop fdrop  else
+            {: tri F: x y z :}  room-id tri x y z body-place  settle
+        then
+    then
+    0 out-going !  0 wandering-out !  -1 making-for !  -1 asked !  -1 door-use !  -1 door-script !
+    0 entering !  0 barging !  0 apart !  0 knock-t !  0 sent !  -1 push-exit !
+    route-clear  0 step-done !  ['] noop step !
+    reeling @ 0=  bitten @ 0=  and  script-held @ 0=  and if
+        live-quiet? if  search-again  else  stand  then
+    else
+        stand
+    then ;
 : through ( exit -- )
     {: e :}  my-room e room-exit-leads {: room' exit' :}
+    room' 0>=  room' my-room <>  and  no-go-while-live?  and if
+        e stop-at-door exit   \ (his own room is live: no go-through, no swap)
+    then
     room' 0< if  my-room e room-exit-door avoid-door  goal-room @ route! drop  exit  then
     door-passed  exit' came-by !  room' body-room!  -1 body-tri!
     1 door-i +!  -1 making-for !  0 knock-t !
@@ -410,4 +445,9 @@ create fs-a /vec allot  create fs-b /vec allot
     placed-anywhere  come-into-play ;
 : room-changed ( room -- )
     in-game @ 0= if  drop exit  then
-    my-room = if  back-on-floor  else  gone-from-view  then ;
+    my-room = if
+        was-live @ if  exit  then   \ (S3/I3: he was ticking in this room; keep his place)
+        back-on-floor exit
+    then
+    live-owner? if  exit  then   \ (S3: his room is still drawn beside the played one)
+    gone-from-view ;

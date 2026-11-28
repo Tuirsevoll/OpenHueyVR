@@ -152,9 +152,11 @@ void roomseamless_actor_hide(int id, int on);
 int roomseamless_live_skip(int model);
 /* S1 - the figures a drawn neighbour has to draw: every drawn Actor whose owner is `room` and
  * which its own room left shown (`actor_shown`). `models` gets the drawn-Actor indices, up to
- * `max`; the count is the return. Nothing is moved, ticked or re-owned: the caller draws them
- * with T(owner -> played) (I2). What the room has is said once a room in the console - a room
- * never entered has no figure at all (its own room script spawns them, and none is run here). */
+ * `max`; the count is the return. Nothing here is moved, ticked or re-owned: the caller draws
+ * them with T(owner -> played) (I2); S3's story stalker is ticked by its own behaviour in its
+ * owner room, and the other figures are the S2 animation-only ones. What the room has is said
+ * once a room in the console - a room never entered has no figure at all (its own room script
+ * spawns them, and none is run here). */
 int roomseamless_figures(int room, int *models, int max);
 
 /* S1: `room` is a seamless neighbour of the played room by the *layout* - the other side of one of
@@ -180,15 +182,30 @@ void roomseamless_figure_placed(int model);
 void roomseamless_live_note(const char *what);
 /* L2: the loaded live rooms' nav/placed/doors/loot counts */
 void roomseamless_live_info(void);
-/* L3: enter/leave a live room's context; 0 if not live or nested */
+/* L3/S3: enter/leave a live room's context; 0 if not live, nested, or (S3) with no seam
+ * transform that puts Fiona's read-only place in that room. */
 int roomseamless_live_ctx_enter(int id);
 void roomseamless_live_ctx_leave(void);
 int roomseamless_live_ctx_active(void);
 int roomseamless_live_ctx_played(void);
 int roomseamless_live_quiet(void);
+/* S3/I5: a point in the context room converted into the played room (for a sound, a particle or
+ * anything else expressed in the played room's frame). 1 if converted; 0 outside a context. */
+int roomseamless_live_point(Vec3 p, Vec3 *out);
+/* S3: the story's stalker's path led out through a door while its owner room is live. It stops
+ * on that room's side (the script moves it there); this logs it once a room/exit, and 1 says
+ * this was the logged attempt. */
+int roomseamless_live_door_stop(int exit);
 /* Forth body reads: convert a body into the active live room; never write the real body */
 int roomseamless_live_body_proxy(int id, HBody *out);
 void roomseamless_live_probe(int id);
+/* I5: a real played-room change. `begin` takes the before picture of the actors within two
+ * rooms of Fiona (inv: swap ... when=before), `commit` bumps the epoch and prints the header,
+ * and the next tick's `swap_after` prints the after picture and what changed. The context leave
+ * checks the epoch, so a real swap inside a context wins over the restore. */
+void roomseamless_swap_begin(int from, int to, const char *why);
+void roomseamless_swap_commit(int to);
+void roomseamless_swap_after(void);
 /* Convert an actor and its body from its owner room into `to_room` with T, in one step. Fails
  * (0, nothing changed) when the converted point has no triangle on the target nav: the actor must
  * stay in its owner room. Also cuts the leg/cloth/shadow caches. */

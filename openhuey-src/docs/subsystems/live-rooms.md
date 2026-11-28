@@ -191,6 +191,47 @@ L4 may refine this list when the place instance can record deferred beats.
   held), so a room's `came-in` re-issuing it does not jump it back. A kept room's objects are stepped
   by `room_tick(&sNb[i])` (`neighbours_update`, the `neighbour-objects` option), one frame a tick.
 
+- **The swap log (I5)**: every played-room change logs `inv: swap ST_a->ST_b when=before ...`
+  for each actor whose owner room is within two rooms of Fiona (owner, owner-local position,
+  `drawn_in`, `T`), the same actors `when=after` on the next tick (after the frame's messages
+  have placed her), and a `changed ... why=` line for each actor whose owner or local position
+  changed. A real swap bumps `sRoomEpoch`; `roomseamless_live_ctx_leave` checks it and skips the
+  context restore when it changed (or the context room is no longer the room it entered), so the
+  real swap wins. Checked at the S3 checkpoint: `ST_011->ST_012` logged Fiona changing owner
+  (`why=the player's own crossing`) and Debilitas unchanged (`owner=ST_011` and
+  `local=(-18.94 0.00 -26.33)` both before and after; `drawn_in=ST_011 T=ok`).
+- **S3 - the story's stalker ticks in his own room**: only the story's current stalker
+  (`play-slot`, `figure?` false) gets this; scene figures (slots 3..5) stay S2 animation-only.
+  `stalker.fs`'s `on tick` is `owner-tick`: when his owner room is a drawn neighbour (and not the
+  played room) `owner-room-tick?` is true and his old tick body (`tick-frame`) runs between
+  `live-ctx-enter(owner)` and `live-ctx-leave`. Inside it `gEngine.room` (mesh, nav, floor,
+  doors, exits, areas, `room-id`, `light`/`placed` lookups) is the owner room's; the played
+  room's lights-blockers list is kept aside and is empty in the context (a neighbour's scripts do
+  not run); Fiona's body reads are the `roomseamless_live_body_proxy` copy converted through the
+  active seam's T, never her real body. If no seam transform puts her in that room the context
+  is refused and the tick frame is skipped rather than run in the wrong frame. A real `room`
+  change inside the context bumps the epoch, and the leave skips its restore.
+  `played?` for this stalker is `live-owner?` - "my owner room is played or still drawn beside
+  it" - not "my body's room == `room-id`". `was-live` (state) is set each tick: true only while
+  his room is a drawn neighbour (he ticks in its context); `room-changed` uses it so
+  `entered-room` neither `back-on-floor`s him when she comes into the room he was live in (I3:
+  no position change on a swap) nor `gone-from-view`s him when she leaves into a neighbouring
+  room, and `pose`'s `played-here?` keeps him shown (S1's draw does the rest).
+  Sound points made in the context (`sound-at`, `bank-sound-at`, and the engine's own through
+  `engine_sound_at`) are converted back to the played room's frame (`roomseamless_live_point`)
+  before the camera-relative placement, so his footsteps/growls/door knocks come from the right
+  side of the doorway.
+  **He cannot leave his room yet**: `stalker/travel.fs`'s `through` sees `no-go-while-live?` (the
+  context, or a handler seeing a drawn-neighbour owner) and calls `stop-at-door` instead of
+  changing `body-room!`/`came-by`: it logs `live: <name> stops at ST_... exit N ...`, puts him at
+  the exit's own side (spot 2, else 0, via `body-place`), clears the out-going/door state and
+  starts a fresh search in that room (inside the context; a handler outside it just stands). No
+  swap, no `go-through`, no off-screen travel while live.
+  Checked headless (`tests/rooms/test_live_stalker.fs`, `HGA_SEAM_FLAT=1`): after the
+  ST_011->ST_012 seam he keeps owner `ST_011`, stays shown (`played?` true) and moves on its own
+  floor for 90 ticks while the played room remains `ST_012` and Fiona's body does not move; a
+  forced `through` of ST_011 exit 0 stops him there with his owner unchanged.
+
 ## Still open
 
 - **S1's answer, for the decision**: a drawn neighbour has a figure only if its own room's script
@@ -199,7 +240,8 @@ L4 may refine this list when the place instance can record deferred beats.
   neighbour should run its own figure placement (and what that would cost) is the next part's
   decision, not S1's: S1 draws what exists and says so.
 - L4 place instances per live room and the story-moment gate.
-- L5 partitioning the actor frame/message delivery by owner context.
+- L5 partitioning the actor frame and message delivery by owner context (S3 is the narrow case:
+  only the story stalker's tick, never its messages or the other actors).
 - L6 stalker/figure story-state guards.
 - L7 cross-room paths and two-segment senses.
 - L8 `live_body_cross` and removal of live-room doorway/exit teleports.

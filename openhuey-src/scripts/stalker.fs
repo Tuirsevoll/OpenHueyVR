@@ -6,7 +6,7 @@ IN: stalker
 USING: engine game-state actors messages common facts flag-names room-names paths vectors hewie-names stalker-names stalker.state stalker.senses stalker.moving stalker.search stalker.travel stalker.doorway stalker.tables stalker.attack stalker.chase stalker.leads stalker.pursue stalker.grab stalker.struck stalker.bitten stalker.riccardo stalker.lorenzo2 stalker.ladder stalker.head stalker.names stalker.anims stalker.sounds stalker.scripted floor-flags ;
 
 : him ( -- a )  my-model @ actor ;   \ (his model's fields)
-: played? ( -- flag )  in-game @ if  my-room room-id =  else  false  then ;   \ (Npc_InPlayedRoom)
+: played? ( -- flag )  live-owner? ;   \ (Npc_InPlayedRoom; S3: his owner room is live - played or still drawn beside it)
 \ a leaf that swept him (a slam, a hand, a coast): one door-blow, the same as a door she kicked
 : swept-by-door ( -- )
     reeling @ away? or if  exit  then
@@ -127,7 +127,7 @@ create figure-pck 32 allot   create figure-tex 32 allot
         kind37-kind of  my-model @ 15 false actor-part-show  endof
     endcase ;
 : load ( slot -- )   \ (slots 3..5 have no bank: Daniella as a scene's figure mid-Debilitas leaves his)
-    dup my-slot !  -1 loaded !  dup play-slot = if  wear-own  else  wear-figure  then
+    dup my-slot !  -1 loaded !  0 was-live !  dup play-slot = if  wear-own  else  wear-figure  then
     held-parts
     my-kind @ my-model @ cast-as  play-slot = if  7 file sound-bank drop  then ;
 \ nothing of the story's on him (Character_Activate / Pursuer_EventReset's): not held nor posed,
@@ -149,7 +149,7 @@ create figure-pck 32 allot   create figure-tex 32 allot
     unheld  0 apart !  0 link-t !  out-over  -1 held-door !  0 entering !  0 barging !  -1 push-exit !  0 hunting-dog !  0 stun-t !  0 raging !  0 bitten !  held-by-dog bite-how !  0 dog-t !  0 at-dog !
     my-kind @ kind39-kind = if  -1 raging !  then   \ (Kind39_Activate: in a rage from its start - its stance and walk; before 0.2.42 never)
     away? 0= if  search-start  then ;
-: go-out ( -- )  let-her-go  let-door-go  out-over  forget-leads  0 in-game !  body-off  0 him act.visible l! ;
+: go-out ( -- )  let-her-go  let-door-go  out-over  forget-leads  0 in-game !  0 was-live !  body-off  0 him act.visible l! ;
 
 \ ---- the summoner (summoner.fs): told where he is each frame while in slot 2; brought in by it
 \ out of sight (Pursuer_IntoRoomByEvent): by a noise after her, else waiting about - with a plan
@@ -347,7 +347,7 @@ $1F constant doll-noise
     forget-leads  -1 making-for !  0 down-t !  waiting-about mode!  900 mode-t !  0 raging !
     hp @ 0> 0= if  hp-max @ hp !  then ;
 : unload ( -- )   \ (a scene's figure placed: out of the room too)
-    0 loaded !  unheld  in-game @ if  go-out  else  body-off  my-model @ 0< 0= if  0 him act.visible l!  then  then
+    0 loaded !  0 was-live !  unheld  in-game @ if  go-out  else  body-off  my-model @ 0< 0= if  0 him act.visible l!  then  then
     my-kind @ -1 cast-as  wear-own ;
 : dressed ( id addr len -- )   \ (his model loaded, its motion table by name: hidden till he comes in;
     \ he blinks, his hands posed by his motions - Pursuer_ModelUpdate's Motion_Eyes / Motion_Hands)
@@ -420,6 +420,30 @@ variable was-room   \ (the body's room before a placement: what the owner log co
     room-id  place-at my-floor @ v-tri-placed  place-at vec@ body-place  yaw cell>f body-turn  settle
     room-id body-room!
     self body-room was-room @ <> if  my-model @ figure-placed  then ;
+: tick-frame ( -- )
+    my-model @ scene-has?  dup 0=  in-cast @ and if  0 hidden !  then  in-cast !
+    in-game @ in-cast @ and if  tell-doing  loaded @ if  status  then  exit  then
+    in-game @ still-held @ panic-starting state-flag? or and if  tell-doing  loaded @ if  status  then  exit  then
+    in-game @ if  script-held @ 0= if  swept-by-door  then  frame  script-held @ 0= if  own-frame @ ?dup if  execute  then  then  tell-doing  then
+    figure? self body? and  in-game @ 0= and if  posed @ if  posed-frame  else  pose  then  then
+    loaded @ if  status  then ;
+: owner-room-tick? ( -- flag )   \ (S3: his own room is drawn beside the played one)
+    in-game @ 0= if  false exit  then
+    figure? if  false exit  then
+    self body? 0= if  false exit  then
+    self body-room room-id = if  false exit  then
+    self body-room room-live? ;
+: owner-tick ( -- )
+    live-ctx? if  live-ctx-leave  then   \ (a frame that errored before its leave: put the room back)
+    owner-room-tick? if  -1 was-live !  else  0 was-live !  then
+    owner-room-tick? if
+        self body-room live-ctx-enter if
+            tick-frame
+            live-ctx-leave
+        then
+    else
+        tick-frame
+    then ;
 behaviour stalking
   on stalker-load ( slot -- )  load ;
   \ the kind he is loaded as (Debilitas's: his model and his Setup by it - debilitas-dress,
@@ -458,14 +482,8 @@ behaviour stalking
   on entered-room ( room exit -- )  0 still-held !  0 exit-marked !  her-came !  room-changed  in-game @ if  pose  then ;
   on exit-chosen ( exit -- )  her-came ! ;   \ (the walkway turned under her: she is on its other side)
   on characters-still ( on -- )  still-held ! ;
-  on tick ( -- )   \ (a scene having him - Character_Disable - his frame waits: the scene moves his model;
-      \ given back he is shown, as the cast was made active: Cutscene_ReleaseActors' +0x29)
-      my-model @ scene-has?  dup 0=  in-cast @ and if  0 hidden !  then  in-cast !
-      in-game @ in-cast @ and if  tell-doing  loaded @ if  status  then  exit  then
-      in-game @ still-held @ panic-starting state-flag? or and if  tell-doing  loaded @ if  status  then  exit  then   \ (held still: OpenHuey's; her panic's start)
-      in-game @ if  script-held @ 0= if  swept-by-door  then  frame  script-held @ 0= if  own-frame @ ?dup if  execute  then  then  tell-doing  then   \ (held: his Think, not his own frame)
-      figure? self body? and  in-game @ 0= and if  posed @ if  posed-frame  else  pose  then  then   \ (a scene's figure: moved only posed)
-      loaded @ if  status  then ;
+  on tick ( -- )   \ S3: the whole tick of the story stalker runs in his own live room context
+      owner-tick ;
   \ Hewie: his attack asked, his letting go, his bites, his growls
   on dog-attack ( kind -- )  dog-attacked ;
   on dog-tackle ( -- )  dog-tackled ;

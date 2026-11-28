@@ -129,11 +129,37 @@ static int sDbgPortal = 1, sDbgOutline, sDbgTint, sDbgLog;
  * full AI (no ghost fallback), the blue tint and its log */
 static int sNbObjects = 1, sNbNpcs = 1, sNbAi = 1, sNbTint, sNbLog;
 static unsigned char sForceHide[MAX_ACTORS];   /* a slot handed to the played room: not drawn */
-/* L3 room context: a live room is gEngine.room for the duration of its tick, then put back */
+/* L3/S3 room context: a live room is gEngine.room for the duration of its tick, then put back.
+ * S3 also records the room epoch: a real played-room change inside the context wins. */
 static int sCtxDepth;
 static int sCtxPlayed;
 static Room *sCtxRoom;
 static Room sCtxSaved;
+static unsigned long sRoomEpoch;   /* (bumped by a real played-room load/swap) */
+static unsigned long sCtxEpoch;
+static int sCtxAnnounced = -1;     /* (the room whose context was last said) */
+static int sCtxRefusedRoom = -1;   /* (a refused context said once a room) */
+static long sCtxRefusedAt;
+static RoomBlocker sCtxBlockers[ROOM_MAX_BLOCKERS];   /* (the played room's, kept over the tick) */
+static int sCtxBlockersN;
+static int sCtxBlockersHeld;
+static long sDoorStopAt[HACTOR_MAX];   /* (a stalker's door stop said once a while) */
+static int sDoorStopExit[HACTOR_MAX];
+/* I5 swap log: the actors within two rooms of Fiona before a played-room change, and the same
+ * actors after it (flushed after the frame's messages, when she has been placed). */
+#define SWAP_LOG_MAX HACTOR_MAX
+typedef struct SwapActor {
+    int id, model, owner;
+    Vec3 pos;
+    char name[32];
+} SwapActor;
+static struct {
+    int from, to;
+    char why[32];
+    int n;
+    SwapActor a[SWAP_LOG_MAX];
+} sSwapBefore;
+static int sSwapPending;
 static int sNbStats = -1;
 static double sNbDrawMs, sNbDrawWorst, sNbAiMs, sNbAiWorst;
 static int sNbDrawN, sNbAiN;
@@ -345,8 +371,8 @@ static void figures_note(int room, int owned, int drawn) {
     }
     if (drawn > 0) {
         sNbFigures[room] = 1;
-        slog("neighbour: ST_%03X draws %d figure(s): its own room left them where they are "
-             "(static - no tick, no owner change, no move)\n", room, drawn);
+        slog("neighbour: ST_%03X draws %d figure(s) from its owner room (the draw adds T(owner -> "
+             "played); it does not change the owner or the place)\n", room, drawn);
     } else if (owned > 0) {
         sNbFigures[room] = 2;
         slog("neighbour: ST_%03X has %d figure(s) - its own room left them hidden, so nothing is "
@@ -1797,6 +1823,18 @@ void roomseamless_reset(void) {
     sActN = 0;
     sSuppressedRoom = -1;
     sSuppressedMask = 0;
+    sRoomEpoch = 0;
+    sCtxEpoch = 0;
+    sCtxAnnounced = -1;
+    sCtxRefusedRoom = -1;
+    sCtxRefusedAt = 0;
+    memset(sDoorStopAt, 0, sizeof(sDoorStopAt));
+    memset(sDoorStopExit, 0, sizeof(sDoorStopExit));
+    sCtxBlockersN = 0;
+    sCtxBlockersHeld = 0;
+    memset(sCtxBlockers, 0, sizeof(sCtxBlockers));
+    sSwapPending = 0;
+    memset(&sSwapBefore, 0, sizeof(sSwapBefore));
 }
 
 void roomseamless_room_state_save(const Room *r) {
@@ -2248,11 +2286,195 @@ int roomseamless_exit(int exit) {
     return 1;
 }
 
+/* ---- I5: the swap log ----
+ * Every real played-room change logs the actors within two rooms of Fiona before and after it,
+ * with their owner room and owner-local position. The before picture is taken at the `room`
+ * word; the after picture is flushed in the next tick, after the frame's messages have placed
+ * her. `drawn_in` is the room the actor is drawn in (the played room, or its own room through a
+ * portal); `T` says whether a transform for that is there. */
+static int room_within_two(const World *w, int from, int to) {
+    int seen[WORLD_ROOMS] = {0}, depth[WORLD_ROOMS] = {0};
+    int q[WORLD_ROOMS], qh = 0, qt = 0;
+
+    if (from < 0 || from >= WORLD_ROOMS || to < 0 || to >= WORLD_ROOMS) {
+        return 0;
+    }
+    if (from == to) {
+        return 1;
+    }
+    seen[from] = 1;
+    q[qt++] = from;
+    while (qh < qt) {
+        int r = q[qh++];
+        int e;
+
+        if (depth[r] >= 2) {
+            continue;
+        }
+        for (e = 0; e < ROOM_EXITS; e++) {
+            int to_exit = -1;
+            int n = world_exit_leads(w, r, e, &to_exit);
+
+            if (n < 0 || n >= WORLD_ROOMS || seen[n]) {
+                continue;
+            }
+            seen[n] = 1;
+            depth[n] = depth[r] + 1;
+            if (n == to) {
+                return 1;
+            }
+            q[qt++] = n;
+        }
+    }
+    return 0;
+}
+
+static void swap_actor_fill(SwapActor *s, int id) {
+    HBody *b = hactor_body(id);
+    Actor *a = actor_of_hactor(id);
+
+    memset(s, 0, sizeof(*s));
+    s->id = id;
+    s->model = a != NULL ? (int)(a - gEngine.actors) : -1;
+    s->owner = b != NULL && b->has ? b->room : -1;
+    if (b != NULL && b->has) {
+        s->pos = vec3(b->pos[0], b->pos[1], b->pos[2]);
+    }
+    snprintf(s->name, sizeof(s->name), "%s", hactor_name(id));
+}
+
+static void swap_actor_line(const char *when, const SwapActor *s, int played) {
+    const char *drawn = "none";
+    char drawn_room[16];
+    const char *t = "none";
+    char own[16];
+
+    if (s->owner >= 0) {
+        snprintf(own, sizeof(own), "ST_%03X", s->owner);
+        if (s->owner == played) {
+            drawn = own;
+            t = "identity";
+        } else if (roomseamless_room_neighbour(s->owner)) {
+            snprintf(drawn_room, sizeof(drawn_room), "ST_%03X", s->owner);
+            drawn = drawn_room;
+            t = "ok";
+        }
+    } else {
+        snprintf(own, sizeof(own), "none");
+    }
+    slog("inv: swap ST_%03X->ST_%03X when=%s id=%d name=%s owner=%s local=(%.2f %.2f %.2f) "
+         "drawn_in=%s T=%s\n", sSwapBefore.from, sSwapBefore.to, when, s->id,
+         s->name[0] != 0 ? s->name : "?", own, s->pos.x, s->pos.y, s->pos.z, drawn, t);
+}
+
+void roomseamless_swap_begin(int from, int to, const char *why) {
+    int id;
+
+    if (sSwapPending) {
+        roomseamless_swap_after();   /* (a previous change in the same frame: say it first) */
+    }
+    memset(&sSwapBefore, 0, sizeof(sSwapBefore));
+    sSwapBefore.from = from;
+    sSwapBefore.to = to;
+    snprintf(sSwapBefore.why, sizeof(sSwapBefore.why), "%s", why != NULL ? why : "?");
+    for (id = 0; id < HACTOR_MAX && sSwapBefore.n < SWAP_LOG_MAX; id++) {
+        HBody *b = hactor_body(id);
+
+        if (b == NULL || !b->has || !room_within_two(&gEngine.world, from, b->room)) {
+            continue;
+        }
+        swap_actor_fill(&sSwapBefore.a[sSwapBefore.n], id);
+        swap_actor_line("before", &sSwapBefore.a[sSwapBefore.n], from);
+        sSwapBefore.n++;
+    }
+    if (sSwapBefore.n == 0) {
+        slog("inv: swap ST_%03X->ST_%03X when=before: no actor within two rooms\n", from, to);
+    }
+}
+
+void roomseamless_swap_commit(int to) {
+    sRoomEpoch++;
+    sSwapBefore.to = to;
+    sSwapPending = 1;
+    sCtxAnnounced = -1;   /* (a new played room: the next context says its setup once) */
+    slog("inv: swap ST_%03X->ST_%03X epoch=%lu (%s) - before picture above; after picture next "
+         "tick\n", sSwapBefore.from, to, sRoomEpoch, sSwapBefore.why);
+}
+
+static int swap_before_has(int id) {
+    int i;
+
+    for (i = 0; i < sSwapBefore.n; i++) {
+        if (sSwapBefore.a[i].id == id) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+void roomseamless_swap_after(void) {
+    int played, i, id, changed = 0, gone = 0;
+
+    if (!sSwapPending) {
+        return;
+    }
+    played = gEngine.room.id;
+    for (i = 0; i < sSwapBefore.n; i++) {
+        const SwapActor *was = &sSwapBefore.a[i];
+        HBody *b = hactor_body(was->id);
+        SwapActor now;
+        int moved;
+
+        if (b == NULL || !b->has) {
+            gone++;
+            slog("inv: swap ST_%03X->ST_%03X when=after id=%d name=%s gone (no body now)\n",
+                 sSwapBefore.from, sSwapBefore.to, was->id, was->name[0] != 0 ? was->name : "?");
+            continue;
+        }
+        swap_actor_fill(&now, was->id);
+        swap_actor_line("after", &now, played);
+        moved = now.owner != was->owner || vec3_len(vec3_sub(now.pos, was->pos)) > 0.001f;
+        if (moved) {
+            const char *why = now.id == gCamDir.player ? "the player's own crossing"
+                              : now.owner != was->owner ? "UNEXPECTED: an actor's owner changed"
+                                                        : "UNEXPECTED: an actor's local position changed";
+            changed++;
+            slog("inv: swap ST_%03X->ST_%03X changed id=%d name=%s owner=ST_%03X->ST_%03X "
+                 "local=(%.2f %.2f %.2f)->(%.2f %.2f %.2f) why=%s\n",
+                 sSwapBefore.from, sSwapBefore.to, now.id, now.name[0] != 0 ? now.name : "?",
+                 was->owner, now.owner, was->pos.x, was->pos.y, was->pos.z, now.pos.x, now.pos.y,
+                 now.pos.z, why);
+        }
+    }
+    for (id = 0; id < HACTOR_MAX; id++) {
+        HBody *b = hactor_body(id);
+        SwapActor now;
+
+        if (b == NULL || !b->has || swap_before_has(id) ||
+            !room_within_two(&gEngine.world, played, b->room)) {
+            continue;
+        }
+        swap_actor_fill(&now, id);
+        swap_actor_line("after", &now, played);
+        slog("inv: swap ST_%03X->ST_%03X note=id=%d entered-the-two-room-set\n",
+             sSwapBefore.from, sSwapBefore.to, id);
+    }
+    if (changed == 0) {
+        slog("inv: swap ST_%03X->ST_%03X no actor changed owner or local position (%d logged, "
+             "%d gone)\n", sSwapBefore.from, sSwapBefore.to, sSwapBefore.n, gone);
+    } else {
+        slog("inv: swap ST_%03X->ST_%03X %d actor(s) changed (%d logged, %d gone)\n",
+             sSwapBefore.from, sSwapBefore.to, changed, sSwapBefore.n, gone);
+    }
+    sSwapPending = 0;
+}
+
 void roomseamless_tick(struct Engine *ee) {
     Engine *e = (Engine *)ee;
     HBody *b;
     int i;
 
+    roomseamless_swap_after();   /* (the swap log's after picture: the frame's messages are in) */
     if (!sInit) {
         for (i = 0; i < SEAM_ACT_MAX; i++) {
             sNb[i].id = -1;
@@ -2710,19 +2932,84 @@ void roomseamless_live_info(void) {
          (sNb[4].id >= 0) + (sNb[5].id >= 0) + (sNb[6].id >= 0) + (sNb[7].id >= 0));
 }
 
+/* The seam transform that puts the context room's frame into the played room's, if one is
+ * active. The proxy and the sound boundary both use it. */
+static int ctx_seam(int *k) {
+    int i;
+
+    if (sCtxDepth == 0 || sCtxRoom == NULL || sCtxRoom->id == sCtxPlayed) {
+        return 0;
+    }
+    for (i = 0; i < sActN; i++) {
+        if (sAct[i].other == sCtxRoom->id && sAct[i].t_ok) {
+            if (k != NULL) {
+                *k = i;
+            }
+            return 1;
+        }
+    }
+    return 0;
+}
+
 int roomseamless_live_ctx_enter(int id) {
     Room *r = roomseamless_room(id);
+    HBody *pb;
+    int k;
 
     if (r == NULL || sCtxDepth != 0) {
-        slog("live: ctx enter ST_%03X refused (%s)\n", id, r == NULL ? "not live" : "nested");
+        if (sCtxRefusedRoom != id || gEngine.ticks - sCtxRefusedAt >= 150) {
+            sCtxRefusedRoom = id;
+            sCtxRefusedAt = gEngine.ticks;
+            slog("live: ctx enter ST_%03X refused (%s)\n", id, r == NULL ? "not live" : "nested");
+        }
         return 0;
+    }
+    /* I5: Fiona's read-only place must be convertible into the owner room. Outside the played
+     * room that needs one of the played room's active seam transforms; without one the tick
+     * would read her in the wrong frame, so the context is refused (the caller skips it). */
+    if (r->id != gEngine.room.id) {
+        pb = hactor_body(gCamDir.player);
+        if (pb != NULL && pb->has && pb->room != r->id) {
+            int ok = 0;
+
+            if (pb->room == gEngine.room.id) {
+                for (k = 0; k < sActN; k++) {
+                    if (sAct[k].other == r->id && sAct[k].t_ok) {
+                        ok = 1;
+                        break;
+                    }
+                }
+            }
+            if (!ok) {
+                if (sCtxRefusedRoom != id || gEngine.ticks - sCtxRefusedAt >= 150) {
+                    sCtxRefusedRoom = id;
+                    sCtxRefusedAt = gEngine.ticks;
+                    slog("live: ctx enter ST_%03X refused (Fiona is in ST_%03X and no seam transform "
+                         "puts her in ST_%03X)\n", id, pb->room, id);
+                }
+                return 0;
+            }
+        }
     }
     sCtxPlayed = gEngine.room.id;
     sCtxRoom = r;
     sCtxDepth = 1;
+    sCtxEpoch = sRoomEpoch;
+    sCtxRefusedRoom = -1;
     if (r != &gEngine.room) {
         sCtxSaved = gEngine.room;
         gEngine.room = *r;   /* (writes go back to the neighbour on leave) */
+        /* The lights' blockers are the room's scripts' (they do not run for a neighbour): the
+         * played room's list is kept aside, and nothing of it is visible inside the context. */
+        sCtxBlockersN = gEngine.nblockers < ROOM_MAX_BLOCKERS ? gEngine.nblockers : ROOM_MAX_BLOCKERS;
+        memcpy(sCtxBlockers, gEngine.blockers, sizeof(sCtxBlockers));
+        sCtxBlockersHeld = 1;
+        gEngine.nblockers = 0;
+    }
+    if (r->id != sCtxAnnounced) {
+        sCtxAnnounced = r->id;
+        slog("live: neighbour context ST_%03X for %s (its owner room; played ST_%03X; Fiona read "
+             "converted, her body untouched)\n", r->id, hactor_name(hactor_self()), sCtxPlayed);
     }
     return 1;
 }
@@ -2733,8 +3020,25 @@ void roomseamless_live_ctx_leave(void) {
         return;
     }
     if (sCtxRoom != &gEngine.room) {
-        *sCtxRoom = gEngine.room;   /* (the room's own door/placed state moves back) */
-        gEngine.room = sCtxSaved;
+        if (sRoomEpoch != sCtxEpoch || gEngine.room.id != sCtxRoom->id) {
+            /* A real played-room change happened inside the context. The real swap wins: do not
+             * write the context room back over it, and do not restore the room it was entered
+             * from. */
+            slog("live: real swap during the context; restore skipped (ctx ST_%03X, now ST_%03X, "
+                 "epoch %lu -> %lu)\n", sCtxRoom->id, gEngine.room.id, sCtxEpoch, sRoomEpoch);
+        } else {
+            *sCtxRoom = gEngine.room;   /* (the room's own door/placed state moves back) */
+            gEngine.room = sCtxSaved;
+        }
+    }
+    if (sCtxBlockersHeld) {
+        if (sRoomEpoch == sCtxEpoch && gEngine.room.id == sCtxPlayed) {
+            memcpy(gEngine.blockers, sCtxBlockers, sizeof(sCtxBlockers));
+            gEngine.nblockers = sCtxBlockersN;
+        } else {
+            gEngine.nblockers = 0;   /* (a real swap: the new room's list starts afresh) */
+        }
+        sCtxBlockersHeld = 0;
     }
     sCtxDepth = 0;
     sCtxRoom = NULL;
@@ -2750,6 +3054,39 @@ int roomseamless_live_ctx_played(void) {
 
 int roomseamless_live_quiet(void) {
     return sCtxDepth != 0 && gEngine.room.id != sCtxPlayed;
+}
+
+int roomseamless_live_point(Vec3 p, Vec3 *out) {
+    int k;
+
+    if (out == NULL || !ctx_seam(&k)) {
+        return 0;
+    }
+    *out = mat4_point(&sAct[k].t_ab, p);   /* (the context room -> the played room) */
+    return 1;
+}
+
+int roomseamless_live_door_stop(int exit) {
+    int id = hactor_self();
+    HBody *b = id >= 0 ? hactor_body(id) : NULL;
+    int room = b != NULL && b->has ? b->room : -1;
+
+    if (id < 0 || id >= HACTOR_MAX) {
+        return 0;
+    }
+    if (sDoorStopExit[id] == exit && sDoorStopAt[id] != 0 && gEngine.ticks - sDoorStopAt[id] < 150) {
+        return 0;
+    }
+    sDoorStopExit[id] = exit;
+    sDoorStopAt[id] = gEngine.ticks == 0 ? 1 : gEngine.ticks;
+    if (b != NULL && b->has) {
+        slog("live: %s stops at ST_%03X exit %d - its owner room is live; no go-through, no swap "
+             "(local=%.2f %.2f %.2f)\n", hactor_name(id), room, exit, b->pos[0], b->pos[1], b->pos[2]);
+    } else {
+        slog("live: %s stops at exit %d - its owner room is live; no go-through, no swap\n",
+             hactor_name(id), exit);
+    }
+    return 1;
 }
 
 /* A body read inside a live room: its owner position converted into the context room. The real

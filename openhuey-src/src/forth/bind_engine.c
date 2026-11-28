@@ -91,7 +91,11 @@ static void field(Forth *f, const char *name, size_t offset) {
 
 PRIM(p_room) {   /* ( id -- ) load a room */
     Cell id = POP();
+    int from = gEngine.room.id;
 
+    if ((int)id != from) {
+        roomseamless_swap_begin(from, (int)id, "room word");   /* (I5: the before picture) */
+    }
     camdir_room_gone(&gCamDir);   /* (its sets and paths lie in the room's data) */
     roomseamless_load_begin((int)id);
     if (roomseamless_swap_in(&gEngine.room, (int)id)) {   /* (a seamless crossing: already loaded beside it) */
@@ -100,6 +104,9 @@ PRIM(p_room) {   /* ( id -- ) load a room */
         forth_error(f, "room: no room %lX", (long)id);
     }
     roomseamless_load_end();
+    if (gEngine.room.id != from) {
+        roomseamless_swap_commit(gEngine.room.id);   /* (the epoch, and the after picture next tick) */
+    }
     particles_new_room();   /* (the engine's own sparks and motes go with the room) */
 }
 PRIM(p_room_id) { PUSH(gEngine.room.id); }
@@ -178,6 +185,10 @@ PRIM(p_figure_kept) { roomseamless_figure_kept((int)POP()); }   /* ( model -- ) 
 PRIM(p_figure_placed) { roomseamless_figure_placed((int)POP()); }   /* ( model -- ) a figure placed, its body owned by a room (S1) */
 PRIM(p_figure_model) { roomseamless_bind_model(hactor_self(), (int)POP()); }   /* ( model -- ) the drawn model this hactor loaded (S1: the bridge to the live set) */
 PRIM(p_seam_adjacent) { PUSH(roomseamless_room_adjacent((int)POP()) ? -1 : 0); }   /* ( room -- flag ) a seam neighbour of the played room by the layout (S1) */
+PRIM(p_live_ctx_enter) { PUSH(roomseamless_live_ctx_enter((int)POP()) ? -1 : 0); }   /* ( room -- ok? ) S3 */
+PRIM(p_live_ctx_leave) { roomseamless_live_ctx_leave(); }   /* ( -- ) S3 */
+PRIM(p_live_ctx_active) { PUSH(roomseamless_live_ctx_active() ? -1 : 0); }   /* ( -- flag ) S3 */
+PRIM(p_live_door_stop) { PUSH(roomseamless_live_door_stop((int)POP()) ? -1 : 0); }   /* ( exit -- logged? ) S3 */
 
 PRIM(p_room_exists) { PUSH(room_exists((int)POP()) ? -1 : 0); }
 PRIM(p_room_bounds) {   /* ( F: -- lx ly lz hx hy hz ) the solid part's box */
@@ -719,9 +730,17 @@ PRIM(p_body_free) {   /* ( mask -- ) ( F: yaw d -- free ) how far ahead along ya
 }
 PRIM(p_bodies_touching) {   /* ( a b -- flag ) ( F: margin vmargin -- ) within the lower one's height and their radii */
     float vm = (float)FPOP(), m = (float)FPOP();
-    HBody *b = hactor_body((int)POP()), *a = hactor_body((int)POP());
+    Cell ib = POP(), ia = POP();
+    HBody *b = hactor_body((int)ib), *a = hactor_body((int)ia);
+    HBody pa, pb;
     float dx, dz;
 
+    if (a != NULL && roomseamless_live_body_proxy((int)ia, &pa)) {
+        a = &pa;
+    }
+    if (b != NULL && roomseamless_live_body_proxy((int)ib, &pb)) {
+        b = &pb;   /* (a live-room read: converted into the context room) */
+    }
     if (a == NULL || b == NULL || !a->has || !b->has || a->room != b->room) {
         PUSH(0);
         return;
@@ -2511,16 +2530,24 @@ PRIM(p_sound_at) {   /* ( id bank vol pitch -- ) ( F: x y z -- ) a sound at a po
                       * (Actor_PlaySound: louder or softer by vol / 128, pitch semitones up) */
     Cell pitch = POP(), vol = POP(), bank = POP(), id = POP();
     float z = (float)FPOP(), y = (float)FPOP(), x = (float)FPOP(), world[3], at[3], ahead[3];
+    Vec3 p = vec3(x, y, z), q;
 
+    if (roomseamless_live_point(p, &q)) {
+        p = q;   /* (a live neighbour's point: the played room's frame is the one audio uses) */
+    }
     bank_want((int)bank);
-    view_point(x, y, z, world, at, ahead);
+    view_point(p.x, p.y, p.z, world, at, ahead);
     sound_log((uint32_t)id, (int)bank);
     snddrv_play_placed((uint32_t)id, (int)bank, (int)vol, (int)pitch, world, at, ahead);
 }
 /* a sound at a point of the room, as it is (for the engine's own: the effects') */
 void engine_sound_at(uint32_t id, int bank, Vec3 at) {
     float world[3], a[3], ahead[3];
+    Vec3 q;
 
+    if (roomseamless_live_point(at, &q)) {
+        at = q;
+    }
     bank_want(bank);
     view_point(at.x, at.y, at.z, world, a, ahead);
     sound_log(id, bank);
@@ -2529,9 +2556,13 @@ void engine_sound_at(uint32_t id, int bank, Vec3 at) {
 PRIM(p_bank_sound_at) {   /* ( id bank -- ) ( F: x y z -- ) a sound at a point, as it is */
     Cell bank = POP(), id = POP();
     float z = (float)FPOP(), y = (float)FPOP(), x = (float)FPOP(), world[3], at[3], ahead[3];
+    Vec3 p = vec3(x, y, z), q;
 
+    if (roomseamless_live_point(p, &q)) {
+        p = q;
+    }
     bank_want((int)bank);
-    view_point(x, y, z, world, at, ahead);
+    view_point(p.x, p.y, p.z, world, at, ahead);
     sound_log((uint32_t)id, (int)bank);
     snddrv_play_placed((uint32_t)id, (int)bank, 0, 0, world, at, ahead);
 }
@@ -5045,7 +5076,7 @@ void bind_engine(Forth *f) {
         {"room", p_room, "( id -- )"}, {"route", p_route, "( from to kind max -- n )"}, {"route-avoiding", p_route_avoiding, "( from to kind max avoid -- n )"}, {"route-sides", p_route_sides, "( from from-way to want kind max avoid -- n )"}, {"exit-way", p_exit_way, "( room exit checked -- way )"}, {"route-door", p_route_door, "( i -- door )"}, {"door-open?", p_door_open, "( door -- flag )"}, {"world-exits-rebuild", p_exits_rebuild, "( -- )"}, {"door-exit-in", p_door_exit_in, "( door room -- exit | -1 )"}, {"door-leads", p_door_leads, "( door room -- room' | -1 )"}, {"exit-stand", p_exit_stand, "( exit -- flag ) ( F: -- F: x y z )"}, {"room-id", p_room_id, "( -- room )"}, {"room-exists?", p_room_exists, "( room -- flag )"},
         {"seamless-go", p_seamless_go, "( exit -- ok? )"}, {"seamless-exit?", p_seamless_exit, "( exit -- flag )"}, {"seamless-arrive?", p_seamless_arrive, "( -- flag ) ( F: -- x y z yaw )"}, {"seamless-arrived?", p_seamless_arrived, "( -- flag )"}, {"seamless-hewie-here?", p_seamless_hewie, "( id -- flag )"},
         {"seam-outline", p_seam_outline, "( flag -- )"}, {"seam-portal", p_seam_portal, "( flag -- )"}, {"seam-tint", p_seam_tint, "( flag -- )"}, {"seam-log", p_seam_log, "( flag -- )"}, {"seam-info", p_seam_info, "( -- )"}, {"seam-handover?", p_seam_handover, "( -- flag )"}, {"seam-follow-start", p_seam_follow, "( -- ok? )"}, {"seam-follower?", p_seam_follower, "( -- flag )"},
-        {"neighbour-objects", p_neighbour_objects, "( flag -- )"}, {"neighbour-npcs", p_neighbour_npcs, "( flag -- )"}, {"neighbour-ai", p_neighbour_ai, "( flag -- )"}, {"neighbour-ghost", p_neighbour_ghost, "( flag -- )"}, {"neighbour-tint", p_neighbour_tint, "( flag -- )"}, {"neighbour-log", p_neighbour_log, "( flag -- )"}, {"neighbour-info", p_neighbour_info, "( -- )"}, {"figure-kept", p_figure_kept, "( model -- )"}, {"figure-placed", p_figure_placed, "( model -- )"}, {"figure-model!", p_figure_model, "( model -- )"}, {"seam-adjacent?", p_seam_adjacent, "( room -- flag )"}, {"seam-hear?", p_seam_hear, "( loud room door -- flag )"}, {"seam-live-come", p_seam_live_come, "( -- flag )"}, {"seam-live?", p_seam_live, "( -- flag )"}, {"seam-live-done", p_seam_live_done, "( -- )"}, {"seam-neighbour?", p_seam_neighbour, "( -- flag )"}, {"seam-refuse-stalker-in", p_seam_refuse, "( -- )"}, {"room-live?", p_room_live, "( room -- flag )"}, {"room-neighbour?", p_room_neighbour, "( room -- flag )"}, {"neighbour-trace", p_neighbour_trace, "( flag -- )"}, {"live-trace", p_live_trace, "( flag -- )"}, {"neighbour-hide-actor", p_neighbour_hide, "( id on -- )"}, {"live-gone", p_live_gone, "( -- )"}, {"live-after-gone", p_live_after_gone, "( -- )"}, {"live-back-on-floor", p_live_back_on_floor, "( -- )"}, {"live-place-at-exit", p_live_place_at_exit, "( -- )"}, {"live-placed-anywhere", p_live_placed_anywhere, "( -- )"}, {"live-come-through", p_live_come_through, "( -- )"}, {"live-fiona-left", p_live_fiona_left, "( -- )"}, {"live-anim-reset", p_live_anim_reset, "( -- )"}, {"live-tri-reset", p_live_tri_reset, "( -- )"}, {"live-slot-clear", p_live_slot_clear, "( -- )"}, {"live-figure-at", p_live_figure_at, "( -- )"}, {"live-info", p_live_info, "( -- )"}, {"live-room?", p_live_room_q, "( room -- flag )"}, {"live-quiet?", p_live_quiet_q, "( -- flag )"}, {"played-room", p_played_room, "( -- room )"}, {"live-probe", p_live_probe, "( room -- )"},
+        {"neighbour-objects", p_neighbour_objects, "( flag -- )"}, {"neighbour-npcs", p_neighbour_npcs, "( flag -- )"}, {"neighbour-ai", p_neighbour_ai, "( flag -- )"}, {"neighbour-ghost", p_neighbour_ghost, "( flag -- )"}, {"neighbour-tint", p_neighbour_tint, "( flag -- )"}, {"neighbour-log", p_neighbour_log, "( flag -- )"}, {"neighbour-info", p_neighbour_info, "( -- )"}, {"figure-kept", p_figure_kept, "( model -- )"}, {"figure-placed", p_figure_placed, "( model -- )"}, {"figure-model!", p_figure_model, "( model -- )"}, {"seam-adjacent?", p_seam_adjacent, "( room -- flag )"}, {"live-ctx-enter", p_live_ctx_enter, "( room -- ok? )"}, {"live-ctx-leave", p_live_ctx_leave, "( -- )"}, {"live-ctx?", p_live_ctx_active, "( -- flag )"}, {"live-door-stop", p_live_door_stop, "( exit -- logged? )"}, {"seam-hear?", p_seam_hear, "( loud room door -- flag )"}, {"seam-live-come", p_seam_live_come, "( -- flag )"}, {"seam-live?", p_seam_live, "( -- flag )"}, {"seam-live-done", p_seam_live_done, "( -- )"}, {"seam-neighbour?", p_seam_neighbour, "( -- flag )"}, {"seam-refuse-stalker-in", p_seam_refuse, "( -- )"}, {"room-live?", p_room_live, "( room -- flag )"}, {"room-neighbour?", p_room_neighbour, "( room -- flag )"}, {"neighbour-trace", p_neighbour_trace, "( flag -- )"}, {"live-trace", p_live_trace, "( flag -- )"}, {"neighbour-hide-actor", p_neighbour_hide, "( id on -- )"}, {"live-gone", p_live_gone, "( -- )"}, {"live-after-gone", p_live_after_gone, "( -- )"}, {"live-back-on-floor", p_live_back_on_floor, "( -- )"}, {"live-place-at-exit", p_live_place_at_exit, "( -- )"}, {"live-placed-anywhere", p_live_placed_anywhere, "( -- )"}, {"live-come-through", p_live_come_through, "( -- )"}, {"live-fiona-left", p_live_fiona_left, "( -- )"}, {"live-anim-reset", p_live_anim_reset, "( -- )"}, {"live-tri-reset", p_live_tri_reset, "( -- )"}, {"live-slot-clear", p_live_slot_clear, "( -- )"}, {"live-figure-at", p_live_figure_at, "( -- )"}, {"live-info", p_live_info, "( -- )"}, {"live-room?", p_live_room_q, "( room -- flag )"}, {"live-quiet?", p_live_quiet_q, "( -- flag )"}, {"played-room", p_played_room, "( -- room )"}, {"live-probe", p_live_probe, "( room -- )"},
         {"room-bounds", p_room_bounds, "( F: -- lx ly lz hx hy hz )"}, {"room-cameras", p_room_cameras, "( -- n )"}, {"room-camera", p_room_camera, "( i -- ) ( F: -- F: ex ey ez fov-radians tx ty tz )"}, {"light-own", p_light_own, "( i -- )"}, {"light-scale", p_light_scale, "( i which -- ) ( F: k -- )"}, {"door-group?", p_door_group_q, "( exit group -- flag )"}, {"room-group?", p_room_group_q, "( group -- flag )"}, {"light@", p_light_fetch, "( i -- ) ( F: -- F: intensity shadow )"}, {"room-ambient", p_room_ambient, "( -- ) ( F: -- F: r g b )"}, {"lights-at", p_lights_at, "( -- l0 l1 l2 ) ( F: x y z -- )"}, {"look-on?", p_look_on, "( slot -- flag )"}, {"sprites", p_sprites_new, "( -- b )"}, {"sprites-free", p_sprites_free, "( b -- )"}, {"sprites-free-all", p_sprites_free_all, "( -- )"}, {"sprites-texture", p_sprites_texture, "( b group id palette -- )"}, {"sprites-cells", p_sprites_cells, "( b x y cw ch tw th frames -- )"}, {"sprites-flags", p_sprites_flags, "( b flags layer -- )"}, {"sprites-offset", p_sprites_offset, "( b -- ) ( F: cx cy -- )"}, {"sprites-corner", p_sprites_corner, "( b k -- ) ( F: x y z -- )"}, {"sprites-count", p_sprites_count, "( b n -- )"}, {"sprite!", p_sprite_store, "( b i rgba frame -- ) ( F: x y z w h rot -- )"}, {"sprites-uv", p_sprites_uv, "( b -- ) ( F: u0 v0 u1 v1 -- )"}, {"sprite-quad!", p_sprite_quad, "( b i rgba -- ) ( F: x0 y0 z0 x1 y1 z1 x2 y2 z2 x3 y3 z3 -- )"}, {"door-group!", p_door_group, "( group flag -- )"}, {"room-group!", p_room_group, "( group flag -- )"}, {"floor-below", p_floor_below, NULL},
         {"nav-tris", p_nav_tris, "( -- n )"}, {"nav-tri", p_nav_tri, "( -- ) ( -- tri | -1 ) ( F: x y z -- )"}, {"tri-center", p_tri_center, "( tri -- ) ( F: -- F: x y z )"}, {"tri-floor", p_tri_floor, "( tri -- ) ( F: x z -- F: y )"}, {"tri-normal", p_tri_normal, "( tri -- ) ( F: -- F: x y z )"},
         {"exit-tri", p_exit_tri, "( exit which -- tri | -1 )"}, {"exit-leads", p_exit_leads, "( exit -- room exit' | -1 -1 )"}, {"room-exit-door", p_room_exit_door, "( room exit -- door | -1 )"}, {"room-exit-leads", p_room_exit_leads, "( room exit -- room' exit' | -1 -1 )"}, {"door-sides", p_door_sides, "( door -- room0 exit0 tri0 room1 exit1 tri1 )"}, {"room-exit-tri", p_room_exit_tri, "( room exit which -- tri )"}, {"hud", p_hud, "( addr len -- )"}, {"ui-clear", p_ui_clear, "( layer -- )"}, {"ui-image", p_ui_image, "( layer x y w h group id csa u v uw vh rgba -- )"}, {"tex-bank", p_tex_bank, "( addr len group -- flag )"}, {"tex-info", p_tex_info, "( group id -- w h tex )"}, {"ui-rect", p_ui_rect, "( layer x y w h rgba -- )"}, {"ui-text", p_ui_text, "( layer addr len x y rgba scale -- )"}, {"text-width", p_text_width, "( addr len scale -- px )"}, {"ui-movie", p_ui_movie, "( layer x y w h -- )"}, {"ui-held", p_ui_held, "( layer x y w h -- )"}, {"movie-hold", p_movie_hold, "( -- flag )"}, {"movie-unhold", p_movie_unhold, "( -- )"}, {"cast-as", p_cast_as, "( id model -- )"}, {"chars-hide", p_chars_hide, "( -- )"}, {"cast-model", p_cast_model, "( id -- model | -1 )"}, {"scene-has?", p_scene_has, "( model -- flag )"}, {"model-file", p_model_file, "( model -- addr len )"}, {"nav-move", p_nav_move, "( F: x y z dx dz climb radius -- F: x' y' z' )"}, {"nav-nearest", p_nav_nearest, "( F: x y z -- F: x' y' z' )"}, {"nav-at", p_nav_at, NULL}, {".room", p_room_info, "( -- )"},

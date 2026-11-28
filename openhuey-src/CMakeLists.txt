@@ -217,6 +217,11 @@ foreach(t ${GAME_TESTS})
     get_filename_component(sub "${dir}" NAME)
     add_test(NAME ${sub}_${name} COMMAND hga --test "${t}")
 endforeach()
+# S3's live-stalker test needs the seamless layer on in the headless run (the desktop VR
+# test's own switch, without a headset: see roomseamless.c seam_on()).
+if(TARGET hga)
+    set_tests_properties(rooms_test_live_stalker PROPERTIES ENVIRONMENT "HGA_SEAM_FLAT=1")
+endif()
 
 # the textures' conversion: every bank of the developer's data converted and read back, the same pixels
 add_executable(texbank-check tests/texbank_check.c)
