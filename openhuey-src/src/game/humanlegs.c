@@ -149,7 +149,7 @@ void humanlegs_onto_floor(const NavMesh *nav, int start, uint32_t mask, Vec3 at,
 }
 
 static void onto_floor(const HumanLegs *h, float *p) {
-    humanlegs_onto_floor(h->nav, h->tri, h->mask, h->at, p);
+    humanlegs_onto_floor(h->has_nav ? &h->nav : NULL, h->tri, h->mask, h->at, p);
 }
 
 float humanlegs_floor_at(const NavMesh *nav, int tri, Vec3 at) {   /* (the nav mesh's +0x14) */
@@ -292,7 +292,12 @@ void humanlegs_fit(Actor *a, const NavMesh *nav, int tri, uint32_t mask, int pla
         return;
     }
     h->asked = 1;
-    h->nav = nav;
+    if (nav != NULL) {
+        h->nav = *nav;
+        h->has_nav = 1;
+    } else {
+        h->has_nav = 0;
+    }
     h->tri = tri;
     h->mask = mask;
     h->at = a->pos;
@@ -362,7 +367,7 @@ static float slope_keep(const Actor *a, const HumanLegs *h) {
     if (!(a->mflags & 4)) {
         return 1.0f;
     }
-    tri_normal(h->nav, h->tri, n);
+    tri_normal(h->has_nav ? &h->nav : NULL, h->tri, n);
     if (n[1] < 1.0f) {
         k = n[1] * n[1];
         n[1] = 0.0f;

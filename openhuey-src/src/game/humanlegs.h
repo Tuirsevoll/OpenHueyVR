@@ -31,8 +31,13 @@ typedef struct HumanLegs {
     float keep;             /* +0x8C4: how much of the feet's height a slope leaves (eased) */
     int jump;               /* +0x990: the next height not eased (as loaded) */
     int use[2];             /* each foot onto the floor (else at the character's height) */
-    /* the floor the feet go onto: the character's triangle, place and floor mask */
-    const NavMesh *nav;
+    /* the floor the feet go onto: the character's triangle, place and floor mask. The mesh is kept
+     * as the header of the room it was fitted on (the arrays it points to belong to that room and
+     * live as long as it is loaded): `gEngine.room` is a slot that holds the played room now and a
+     * live neighbour for a context, so a pointer into it would later read another room's triangles
+     * with this room's triangle number - the feet planted on a floor from the wrong room. */
+    NavMesh nav;
+    int has_nav;
     int tri;
     uint32_t mask;
     Vec3 at;

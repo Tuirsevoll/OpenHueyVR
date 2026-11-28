@@ -35,6 +35,7 @@
 #define SEAMLESS_TIMEOUT 120      /* ticks a handover may take before it is forgotten */
 #define SEAMLESS_DOOR_SHUT 4.0f   /* a door swung less than this (degrees) is shut: no portal */
 #define SEAMLESS_DOOR_OPEN 20.0f  /* ... and one swung less than this is not open enough to walk through */
+#define SEAMLESS_THROUGH_DEPTH 3.0f /* a walk through an open way aims this far past the opening's plane */
 
 typedef struct SeamlessPair {
     int a, exit_a, b, exit_b;
@@ -157,6 +158,7 @@ static LiveStep sLiveStep[HACTOR_MAX];
 static long sCrossTick[HACTOR_MAX];   /* (S4: the tick a body's owner last changed by its own step) */
 static int sCrossTo[HACTOR_MAX];
 static int sDoorTargetExit = -1;      /* (S4/S5: the doorway the last live plan retargeted to) */
+static int sDoorTargetOpen;         /* (... and whether it can be walked through now) */
 /* I5 swap log: the actors within two rooms of Fiona before a played-room change, and the same
  * actors after it (flushed after the frame's messages, when she has been placed). */
 #define SWAP_LOG_MAX HACTOR_MAX
@@ -167,10 +169,14 @@ typedef struct SwapActor {
 } SwapActor;
 static struct {
     int from, to;
+    long tick;             /* (when the before picture was taken) */
     char why[32];
     int n;
     SwapActor a[SWAP_LOG_MAX];
 } sSwapBefore;
+/* the tick a body was last placed by a script (a jump over 2 units, or into another room): the swap
+ * log tells such a move from the body's own walking step between its two pictures */
+static long sPlacedTick[HACTOR_MAX];
 static int sSwapPending;
 static int sGoDeferred;   /* (S4: a player handover queued while a handler was delivering) */
 static int sGoStarted;    /* (S4: a script began a handover; the crossing point completes it) */
@@ -507,7 +513,7 @@ static void actor_cut(Actor *a) {
          * next): no easing across that. The next fit starts at the new floor and the legs are not
          * posed from the old room's floor in between. */
         humanlegs_feet_up(&a->hlegs);
-        a->hlegs.nav = NULL;
+        a->hlegs.has_nav = 0;
         a->hlegs.tri = -1;
         a->hlegs.asked = 0;
         a->hlegs.height = a->pos.y;
@@ -1469,6 +1475,11 @@ static float door_swing(const Room *r, int exit) {
     return fabsf(r->doors[exit].swing);
 }
 
+/* the opening can be walked through: its leaf swung wide enough and its gate (if any) open */
+static int opening_open(const Room *r, int exit) {
+    return r != NULL && gateway_open(r, exit) == 1 && door_swing(r, exit) >= SEAMLESS_DOOR_OPEN;
+}
+
 /* a draw's own box: the vertices its run uses (the room mesh's v, not the moving batches') */
 static int draw_box(const Room *r, const MeshDraw *d, Vec3 *lo, Vec3 *hi) {
     int i;
@@ -1937,12 +1948,19 @@ static void live_move_note(int id, const char *why, int room_before, const float
     if (why != NULL && strcmp(why, "seam-convert") == 0) {
         return;
     }
+    if (room_before < 0) {
+        return;   /* (the body's first place: it was nowhere before, so nothing jumped - and the
+                   * zero place a fresh body holds is not a place it stood) */
+    }
     dx = b->pos[0] - before[0];
     dy = b->pos[1] - before[1];
     dz = b->pos[2] - before[2];
     dist = sqrtf(dx * dx + dy * dy + dz * dz);
     if (dist <= 2.0f && room_before == b->room) {
         return;
+    }
+    if (id >= 0 && id < HACTOR_MAX) {
+        sPlacedTick[id] = gEngine.ticks == 0 ? 1 : gEngine.ticks;
     }
     slog("live-jump: frame=%ld id=%d name=%s why=%s owner=ST_%03X->ST_%03X "
          "before=(%.2f %.2f %.2f) after=(%.2f %.2f %.2f) dist=%.2f tri=%d\n",
@@ -1980,6 +1998,7 @@ void roomseamless_reset(void) {
     memset(sLiveStep, 0, sizeof(sLiveStep));       /* (S4: no step is remembered across a new game) */
     memset(sCrossTick, 0, sizeof(sCrossTick));
     memset(sCrossTo, 0, sizeof(sCrossTo));
+    memset(sPlacedTick, 0, sizeof(sPlacedTick));
     sDoorTargetExit = -1;
     memset(sTraceSkip, 0, sizeof(sTraceSkip));
     memset(sTraceLastRoom, 0xFF, sizeof(sTraceLastRoom));   /* (-1: a fresh first place) */
@@ -2617,6 +2636,7 @@ void roomseamless_swap_begin(int from, int to, const char *why) {
     memset(&sSwapBefore, 0, sizeof(sSwapBefore));
     sSwapBefore.from = from;
     sSwapBefore.to = to;
+    sSwapBefore.tick = gEngine.ticks;
     snprintf(sSwapBefore.why, sizeof(sSwapBefore.why), "%s", why != NULL ? why : "?");
     for (id = 0; id < HACTOR_MAX && sSwapBefore.n < SWAP_LOG_MAX; id++) {
         HBody *b = hactor_body(id);
@@ -2680,6 +2700,22 @@ void roomseamless_swap_after(void) {
         swap_actor_fill(&now, was->id);
         swap_actor_line("after", &now, played);
         moved = now.owner != was->owner || vec3_len(vec3_sub(now.pos, was->pos)) > 0.001f;
+        if (moved && now.owner == was->owner && now.id != gCamDir.player &&
+            !(now.id >= 0 && now.id < HACTOR_MAX && sPlacedTick[now.id] >= sSwapBefore.tick &&
+              sPlacedTick[now.id] != 0)) {
+            /* the same owner, nobody placed it since the before picture: a body that walks moves a
+             * stride a tick, and the two pictures are a tick or two apart. A swap never moves a body
+             * (I3); only a move longer than the walking pace could have been one. */
+            long span = gEngine.ticks - sSwapBefore.tick;
+            float pace = 8.0f * (float)(span < 1 ? 1 : span);
+
+            if (vec3_len(vec3_sub(now.pos, was->pos)) <= pace) {
+                slog("inv: swap ST_%03X->ST_%03X note=id=%d name=%s moved %.2f in %ld tick(s) by its own "
+                     "walk (owner unchanged)\n", sSwapBefore.from, sSwapBefore.to, now.id,
+                     now.name[0] != 0 ? now.name : "?", vec3_len(vec3_sub(now.pos, was->pos)), span);
+                continue;
+            }
+        }
         if (moved) {
             const char *why = now.id == gCamDir.player ? "the player's own crossing"
                               : sHewieTaken && strncmp(now.name, "hewie", 5) == 0
@@ -3787,13 +3823,14 @@ int roomseamless_live_door_target(int tri, Vec3 *v) {
     int k;
 
     sDoorTargetExit = -1;   /* (a fresh plan; set again only if this one retargets) */
+    sDoorTargetOpen = 0;
     if (v == NULL || sCtxDepth == 0 || sCtxRoom == NULL || sCtxRoom->id == sCtxPlayed) {
         return tri;
     }
     for (k = 0; k < sActN; k++) {
         Vec3 c, n, q;
         float half, h;
-        int at;
+        int at, open;
 
         if (sAct[k].other != sCtxRoom->id || !sAct[k].t_ok) {
             continue;
@@ -3804,14 +3841,26 @@ int roomseamless_live_door_target(int tri, Vec3 *v) {
         if (vec3_dot(vec3_sub(*v, c), n) <= 0.0f) {
             continue;   /* (the target is not through this doorway) */
         }
-        q = vec3_sub(c, vec3_scale(n, 4.0f));   /* (four units inside, on the owner's side) */
+        /* An open way: his own walk is the crossing. The plan ends a few units past the opening's
+         * plane, on the owner's own doorway floor (flags cleared at the line), at the opening's
+         * middle; the body's stride carries it over the plane and the crossing tick converts it
+         * (live_body_cross_tick), with its animation, step and speed unchanged. A shut leaf or
+         * gate: the plan ends short of the plane, on the owner's side. */
+        open = opening_open(&gEngine.room, sAct[k].other_exit);   /* (the context's own copy: its doors as they are now) */
+        q = open ? vec3_add(c, vec3_scale(n, SEAMLESS_THROUGH_DEPTH)) : vec3_sub(c, vec3_scale(n, 4.0f));
         at = navmesh_find(&gEngine.room.nav, q, 8.0f, &h);
+        if (at < 0 && open) {
+            open = 0;   /* (no doorway floor there: stop short of it) */
+            q = vec3_sub(c, vec3_scale(n, 4.0f));
+            at = navmesh_find(&gEngine.room.nav, q, 8.0f, &h);
+        }
         if (at < 0) {
             continue;
         }
         q.y = h;
         *v = q;
         sDoorTargetExit = sAct[k].other_exit;
+        sDoorTargetOpen = open;
         return at;
     }
     return tri;
@@ -3819,6 +3868,10 @@ int roomseamless_live_door_target(int tri, Vec3 *v) {
 
 int roomseamless_live_door_exit(void) {
     return sDoorTargetExit;
+}
+
+int roomseamless_live_door_open(void) {
+    return sDoorTargetExit >= 0 && sDoorTargetOpen;
 }
 
 void roomseamless_live_attack_state(int tri, int here, int in_reach, int fiona_in_reach, int sees,

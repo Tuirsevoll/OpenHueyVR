@@ -86,7 +86,7 @@ static HBody *me(Forth *f, const char *what) {
 }
 PRIM(p_body_place) {   /* ( room tri -- ) ( F: x y z -- ) */
     HBody *a = me(f, "body-place (no actor is being run)");
-    int id = forth_actor_self(f), room_before = a->room;
+    int id = forth_actor_self(f), room_before = a->has ? a->room : -1;   /* (-1: no body was anywhere before) */
     float before[3] = {a->pos[0], a->pos[1], a->pos[2]};
 
     a->tri = (int)POP();
@@ -108,7 +108,11 @@ PRIM(p_body_off) { me(f, "body-off (no actor is being run)")->has = 0; }   /* ou
 /* actor id's body: it must be there, and in the house */
 static HBody *bodied(Forth *f, Cell id, const char *what) {
     HBody *b = hactor_body((int)id);   /* (NULL for an id whose actor is gone) */
-    static HBody proxy;
+    /* One converted copy for each actor: `body-at` hands out a pointer into it, and a script holds
+     * that pointer while it reads another body (`fiona body-at my-at vec-dist`). One shared copy
+     * made the second read overwrite the first (Fiona's place became his own: distance 0, angle 0,
+     * in every live-room tick). A slot is rewritten only by the next read of the same actor. */
+    static HBody proxy[HACTOR_MAX];
 
     if (b == NULL) {
         forth_error(f, "%s: no actor %ld", what, (long)id);
@@ -116,8 +120,8 @@ static HBody *bodied(Forth *f, Cell id, const char *what) {
     if (!b->has) {
         forth_error(f, "%s: %s has no body", what, hactor_name((int)id));
     }
-    if (sBodyProxy != NULL && sBodyProxy((int)id, &proxy)) {
-        return &proxy;   /* (a live-room read: converted for this room; never written) */
+    if (sBodyProxy != NULL && id >= 0 && id < HACTOR_MAX && sBodyProxy((int)id, &proxy[id])) {
+        return &proxy[id];   /* (a live-room read: converted for this room; never written) */
     }
     return b;
 }

@@ -228,6 +228,8 @@ int roomseamless_live_leg_tri(void);
 int roomseamless_live_door_target(int tri, Vec3 *v);
 /* the owner-side exit the last `live-door-target` retargeted to, or -1 */
 int roomseamless_live_door_exit(void);
+/* 1 if the doorway the last live plan retargeted to can be walked through now (the plan then ends past\r\n * its plane); 0 if its leaf or gate is shut (the plan ends short of it) */
+int roomseamless_live_door_open(void);
 /* S4 diagnostics on a crossing: owner, tri, place, the script's goal (room + local point), the
  * doorway fade it is drawn with, its alpha and its own doorway-fade flag. */
 void roomseamless_live_trace_cross(const char *event, int goal_room, Vec3 goal, float fade,
