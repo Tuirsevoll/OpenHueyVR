@@ -228,6 +228,7 @@ defer to-door-on-entry ( exit -- )   ' drop is to-door-on-entry
 : door-passed ( -- )
     0 took !  0 by-her !  0 hold-off !  -1 cry !  0 growl-after !  0 unshaken !  0 stop-wait !
     0 crossing !  0 cross-t !  0 cross-epoch !  0 seam-came !  0 seam-floor-t !  0 cross-trace-t !  0 repath-her !
+    -1 push-exit !
     freeze-t @ if  0 freeze-t !  unfrozen  then ;
 : stop-at-door ( exit -- )   \ S3: his room is live and his way led out: stand on its side of the door
     {: e :}

@@ -5,7 +5,7 @@
 \ fade. Run with seamless on: HGA_SEAM_FLAT=1 (CTest sets it for this file).
 \   build/openhuey-src/openhuey --test openhuey-src/tests/rooms/test_live_stalker.fs
 IN: test-live-stalker
-USING: stalker-names tester engine game-state actors messages room-names game debug doors paths stalker stalker.state stalker.moving stalker.travel stalker.search fiona.state ;
+USING: stalker-names tester engine game-state actors messages room-names game debug doors paths stalker stalker.state stalker.moving stalker.travel stalker.search stalker.senses fiona.state ;
 : body-now ( -- room )  game:debilitas body-room ;
 
 : his ( xt -- x )  game:debilitas enter  execute  leave-actor ;
@@ -99,6 +99,43 @@ check-drawn
     loop ;
 testing the same live doorway ten times headless: every crossing ends in the room beyond, drawn
 ten-crossings
+\ S4 regression: a real chase starts in ST_011 with Fiona in ST_01A and crosses the same door.
+\ His goal afterwards is her live read - not his own landing point - and the step is still the
+\ chase's, not the door's backing-away. `cross-state-trace` is on for the crossing (cross-done
+\ arms its 90 frames), so the headless log shows read/real/goal/mode.
+variable chase-home
+: chase-crossing-ok? ( -- )
+    [: my-room live-ctx-enter if
+          my-mode @ after-her <> if
+              s" S4: the chase left after-her across the live doorway" t-fail
+          then
+          goal-tri @ fiona body-tri <> if
+              s" S4: the chase's goal triangle is not Fiona's read" t-fail
+          then
+          goal-at fiona body-at vec-dist 2e f> if
+              s" S4: the chase's goal stayed at his landing point" t-fail
+          then
+          fiona foot-dist 0e f< if
+              s" S4: the chase has no reachable Fiona read after crossing" t-fail
+          then
+          step @ ['] chase-step <> if
+              s" S4: door backing-away replaced the chase step after crossing" t-fail
+          then
+          live-ctx-leave
+       then ;] his ;
+: one-chase ( -- )
+    [: 1 through ;] his  1 run-frames  hold-him
+    game:fiona body-room chase-home !
+    body-now chase-home @ = if
+        s" S4: the chase's start was already in her room" t-fail
+    then
+    [: my-room live-ctx-enter if
+          after-her mode!  chase-start  live-ctx-leave
+       then ;] his
+    chase-home @ 1200 until-room
+    10 run-frames
+    chase-crossing-ok?
+    hold-him ;
 testing back through the seam: the room he is in becomes played and he does not vanish
 1 -1 -90e door-swing  2 run-frames
 1 tp-exit  40 run-frames
@@ -121,5 +158,7 @@ his-pos
 [: back-on-floor ;] his
 1 run-frames
 T{ his-moved? -> 0 }T
+testing a chase through the live doorway: her read is its goal, the chase step carries it on
+one-chase
 full-suite
 test-summary

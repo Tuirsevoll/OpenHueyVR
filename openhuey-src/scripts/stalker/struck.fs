@@ -248,6 +248,10 @@ create tackle-cells  0 , 2 , 1 , 3 ,     \ (by dir)
 \ Npc_DoorOnWay; his action $10: Pursuer_DoorBackAway / DoorBackOff): he steps back from it ($404),
 \ turned to it, away from the side she is on, till it is let go; after her from then (his lead 6 / 7) ----
 : backing-from-door ( -- )
+    push-exit @ dup 0< if  drop recovered exit  then
+    room-id swap room-exit-leads drop  room-id swap seam-between? if
+        -1 push-exit !  recovered exit
+    then
     push-way f@ pi f+ angle-wrap turn-rate body-turn-toward fdrop
     ended? 0= if  root-move  then
     room-id push-exit @ room-exit-door doors:door-held? if  exit  then
@@ -257,6 +261,7 @@ create tackle-cells  0 , 2 , 1 , 3 ,     \ (by dir)
     here-played? 0= if  exit  then
     reeling @  bitten @ or  leading @ or  cond @ down-cond = or  entering @ or  apart @ or  held-door @ 0< 0= or if  exit  then
     door-in-my-way dup 0< if  drop exit  then  {: e :}
+    room-id e room-exit-leads drop  room-id swap seam-between? if  exit  then
     let-her-go  combo-over  0 hold-off !  out-over
     e push-exit !  e door-heading push-way f!
     after-her mode!  7 lead-alarm !

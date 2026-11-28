@@ -163,6 +163,7 @@ defer cross-here ( -- crossed? )   ' false is cross-here   \ (S4: at a live door
     fiona body-tri fiona body-at plan 0> 0= if
         out-of-reach 0= if  still-anim play  then  exit
     then
+    fiona body-tri goal-tri !  fiona body-at vec@ goal-at vec!
     live-door-exit 0>= if  played-room goal-room !  after-t  then
     \ (there by his way left - the walkable point nearest her, Debilitas_HeadForFiona's Npc_NearestWalkable: within
     \ 10 of it he stands, Pursuer_BehaviourRun's +0x1590 - not by how far she is: hidden under a bed there is no

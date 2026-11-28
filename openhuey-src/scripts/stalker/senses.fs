@@ -12,6 +12,10 @@ USING: engine game-state actors messages common facts flag-names paths vectors s
     dup 0< if  drop false exit  then  dup body? 0= if  drop false exit  then  body-room self body-room = ;
 \ walking straight from him to someone over the mask reaches their triangle (one off the floor:
 \ never - the walk's -1 is a wall)
+: live-read? ( id -- flag )   \ S4: in his owner context she may be in the played room, still a live read
+    dup here? if  drop true exit  then
+    seamless-on? self body-room room-live? and
+    swap body-room room-live? and ;
 : straight? ( id mask -- flag )
     {: who mask :}  who body-tri 0< if  false exit  then
     self body-tri my-at who body-at mask v-walk  who body-tri = ;
@@ -19,7 +23,8 @@ USING: engine game-state actors messages common facts flag-names paths vectors s
 \ ---- on foot (Npc_DistanceTo): straight there if nothing's in the way, else along a way
 \ planned over the floor; -1 no way ----
 : foot-dist ( id -- ) ( F: -- d )
-    {: who :}  who here? 0= if  -1e exit  then
+    {: who :}  who 0< if  -1e exit  then  who body? 0= if  -1e exit  then
+    who live-read? 0= if  -1e exit  then
     who self body-mask straight? if  my-at who body-at vec-dist exit  then
     probe-path self body-tri my-at who body-tri who body-at self body-mask path-plan 0> if
         probe-path my-at path-rest
