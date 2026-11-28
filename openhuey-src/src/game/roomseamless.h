@@ -235,6 +235,7 @@ int roomseamless_live_door_open(void);
 void roomseamless_live_trace_cross(const char *event, int goal_room, Vec3 goal, float fade,
                                    float alpha, int fade_flag);
 /* S4: the close-range attack inputs, beside a chase that never crossed a door */
+int roomseamless_live_seam_open(int target_room);
 void roomseamless_live_attack_state(int tri, int here, int in_reach, int fiona_in_reach, int sees,
                                     int same_floor, int hold_off, int stage, int plight,
                                     float dist, float strike, float ground, float angle);

@@ -70,6 +70,26 @@ create round-pt /vec allot
         who a r round-in-view? if  true unloop exit  then
         a 22.5e deg>rad f+ to a
     loop  false ;
+\ S4: a live follower is in its owner room's context while Fiona is in the played room. Her
+\ proxy read is in his room's frame, so the same-room sight can miss her at the opening. An
+\ open seam is the base game's "she went through that door": use its actual rooms and opening.
+: fiona-real-away? ( -- flag )
+    live-ctx? 0= if  false exit  then
+    fiona body-room-real played-room <> if  false exit  then
+    self body-room-real played-room <> ;
+: fiona-seam-sees? ( -- flag )
+    fiona-real-away? 0= if  false exit  then
+    fiona-hidden state-flag? if  false exit  then
+    fiona body-room-real live-seam-open? 0= if  false exit  then
+    fiona body-at in-view? ;
+: fiona-seam-open? ( -- flag )
+    fiona-real-away? 0= if  false exit  then
+    fiona body-room-real live-seam-open? 0<> ;
+: fiona-seam-near? ( -- flag )
+    fiona-seam-open? 0= if  false exit  then
+    d-fiona f@ fdup f0> 0= if  fdrop false exit  then
+    20e f< ;
+
 : near-straight? ( id F: d reach -- flag )   \ (within reach on foot, and straight there; not
     f< 0=  noclipped @ or if  drop false exit  then          \ while through blocked floor: +0x2B)
     sight-walls straight? ;

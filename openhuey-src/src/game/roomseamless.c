@@ -3874,6 +3874,28 @@ int roomseamless_live_door_open(void) {
     return sDoorTargetExit >= 0 && sDoorTargetOpen;
 }
 
+int roomseamless_live_seam_open(int target_room) {
+    int k;
+
+    if (sCtxDepth == 0 || sCtxRoom == NULL || target_room < 0) {
+        return 0;
+    }
+    for (k = 0; k < sActN; k++) {
+        if (target_room == sCtxPlayed) {
+            /* the played room's side of a seam into this owner context: its door is the
+             * context room's other_exit; the active pair knows it even before a crossing */
+            if (sAct[k].other == sCtxRoom->id && sAct[k].t_ok &&
+                opening_open(&gEngine.room, sAct[k].other_exit)) {
+                return 1;
+            }
+        } else if (sAct[k].other == target_room && sAct[k].t_ok &&
+                   opening_open(&gEngine.room, sAct[k].other_exit)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 void roomseamless_live_attack_state(int tri, int here, int in_reach, int fiona_in_reach, int sees,
                                     int same_floor, int hold_off, int stage, int plight,
                                     float dist, float strike, float ground, float angle) {

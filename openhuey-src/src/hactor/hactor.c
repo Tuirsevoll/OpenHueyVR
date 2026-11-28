@@ -132,6 +132,12 @@ PRIM(p_has_body) {   /* ( id -- flag ) */
     PUSH(b != NULL && b->has ? -1 : 0);
 }
 PRIM(p_body_room) { PUSH(bodied(f, POP(), "body-room")->room); }
+PRIM(p_body_room_real) {   /* ( id -- room ) its own room, never the live context's proxy */
+    Cell id = POP();
+    HBody *b = hactor_body((int)id);
+
+    PUSH(b != NULL && b->has ? b->room : -1);
+}
 PRIM(p_body_tri) { PUSH(bodied(f, POP(), "body-tri")->tri); }
 PRIM(p_body_pos) {   /* ( id -- ) ( F: -- x y z ) */
     HBody *a = bodied(f, POP(), "body-pos");
@@ -214,6 +220,7 @@ void bind_hactor(Forth *f) {
         {"body-place", p_body_place, "( room tri -- ) ( F: x y z -- )"}, {"body-turn", p_body_turn, "( F: yaw -- )"},
         {"body-size", p_body_size, "( F: radius height -- )"}, {"body-off", p_body_off, "( -- )"},
         {"body?", p_has_body, "( id -- flag )"}, {"body-room", p_body_room, "( id -- room )"},
+        {"body-room-real", p_body_room_real, "( id -- room )"},
         {"body-tri", p_body_tri, "( id -- tri )"}, {"body-pos", p_body_pos, "( id -- ) ( F: -- F: x y z )"},
         {"body-yaw", p_body_yaw, "( id -- ) ( F: -- F: yaw )"},
         {"body-dims", p_body_dims, "( id -- ) ( F: -- F: radius height )"}, {"body-at", p_body_at, "( id -- v )"},

@@ -333,6 +333,8 @@ defer gave-up? ( -- flag )   ' false is gave-up?
         else  fdrop stand-watch  0 hold-t !  then
     then ;
 ' chase-now is chase-begin
+: chase-enter-now ( -- )  step @ ['] chase-step = if  chase-now  then ;
+' chase-enter-now is chase-enter
 : attack-angle ( -- ) ( F: -- a )  fiona body-at heading-to yaw f- angle-wrap fabs ;
 : attack-state-trace ( -- )
     self body-tri

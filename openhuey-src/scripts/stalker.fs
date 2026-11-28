@@ -278,6 +278,7 @@ $1300 constant gesture-anims
 : family-setup ( -- )
     -1 her-came !  0 temper !  10e 5e 20e frights
     150e view-range f!  60e deg>rad view-half f!  -1e d-fiona f!  -1e d-hewie f!
+    0 seam-seen !
     fiona-id fiona-cached !  hewie-id hewie-cached !
     hear-threshold @ stalker-noise acoustics-id send listen
     pursuer-ladder ladder-offsets !  -1 her-ladder-on !  -1 at-ladder !
@@ -427,13 +428,17 @@ variable was-room   \ (the body's room before a placement: what the owner log co
     self body-room was-room @ <> if  my-model @ figure-placed  then ;
 : tick-frame ( -- )
     in-game @ self body? and if  owner-check  then   \ (S4: a body converted to another room since his last frame: his way and goal dropped)
+    \ S4: trace the crossing before the frame's early exits. A cutscene/cast hold or a panic
+    \ held state used to return before the old trace block, so a real desktop crossing could
+    \ print no attack line at all. The trace belongs to the crossing, not to the frame running.
+    in-game @ cross-trace-t @ 0> and if
+        cross-state-trace  -1 cross-trace-t +!
+    then
+
     my-model @ scene-has?  dup 0=  in-cast @ and if  0 hidden !  then  in-cast !
     in-game @ in-cast @ and if  tell-doing  loaded @ if  status  then  exit  then
     in-game @ still-held @ panic-starting state-flag? or and if  tell-doing  loaded @ if  status  then  exit  then
     in-game @ if  script-held @ 0= if  swept-by-door  then  frame  script-held @ 0= if  own-frame @ ?dup if  execute  then  then  tell-doing  then
-    in-game @ cross-trace-t @ 0> and if
-        cross-state-trace  -1 cross-trace-t +!
-    then
     figure? self body? and  in-game @ 0= and if  posed @ if  posed-frame  else  pose  then  then
     loaded @ if  status  then ;
 : owner-room-tick? ( -- flag )   \ (S3: his own room is drawn beside the played one)

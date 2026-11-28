@@ -341,7 +341,28 @@ L4 may refine this list when the place instance can record deferred beats.
   (`live-leg-tri`): its own triangle while valid, else the last owner-side floor the legs stood on.
   `live-cross-state` logs, for 90 frames after a crossing, the owner, the Fiona read, both distances,
   mode, path target, `anim`, step, the wanted motion (`want-motion`: what his step and action ask
-  for), chase/attack/combo state and the attack inputs (`live-attack-state`).
+  for), chase/attack/combo state and the attack inputs (`live-attack-state`). The trace is **on by
+  default** - `owner-moved` and `cross-done` arm it, `cross-done` also writes one
+  `live-attack-state` line at the conversion itself, and `tick-frame` runs the trace before its
+  cast/panic early exits. It needs no `seam-log`, setting or environment variable; `slog` writes it
+  to `stderr`, so a desktop launch must capture stderr (`openhuey.exe 2> trace.log`). `seam-log`
+  only switches the older seam portal/draw traces.
+  **Fiona through an open live seam**: in a live owner context (`live-ctx?`) the AI's usual
+  same-room sight walks only the owner room's triangles. If Fiona's actual room
+  (`body-room-real`) is the played room and his is its live neighbour, `modes` treats an open
+  active seam as the base game's "she went through that door": `fiona-seam-sees?` (his view
+  range/angle at the converted read) or `fiona-seam-near?` (under 20), and the follow step calls
+  `chase-begin` again. The sight persists in `seam-seen` through the chase step until their actual
+  rooms are the same; a shut door, or a step other than `chase-step` before it is seen, keeps the
+  old result.
+  **Stale crossing flag**: an owner conversion clears `crossing`/`cross-t` in `owner-moved`. If a
+  crossing flag is somehow left set while the step is already `chase-step` (or the chase step),
+  `modes` clears it instead of returning early; this was the same-room stare: `sees=-1`,
+  `mode=2`, `step_kind=1`, but the mode machine never ran. A real crossing (`cross-step` step)
+  still exits `modes` as before.
+  `rooms_test_seam_chase` reproduces the desktop case: she crosses first, he is left 100 back in
+  the neighbour context (over 40 away), action 24 starts, and he must return to the chase and
+  pick an attack without a hit.
   **Trace**: every crossing logs `live-trace: cross-start|cross-done|cross-offscreen|
   cross-offscreen-done id= name= owner=ST_... tri= pos=(...) goal=ST_... local=(...) fade=...
   alpha=... doorway-fade=...`; `cross-start`'s local is the owner-side approach, `cross-done`'s is

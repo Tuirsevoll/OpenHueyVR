@@ -186,6 +186,8 @@ defer out-cancelled ( -- )   ' noop is out-cancelled      \ (his way out given u
 : chase-start ( -- )  after-her-act action-look!  no-search search-phase !  ['] chase-step step!  toward-her ;
 defer attack-trace ( -- )   ' noop is attack-trace        \ (S4: the chase's close-range checks, traced after a crossing)
 defer chase-begin ( -- )   ' chase-start is chase-begin   \ (seeing her: stalker.chase)
+defer chase-enter ( -- )   ' noop is chase-enter
+
 defer chasing? ( -- flag )   ' false is chasing?
 defer lost-her ( -- )   ' chase-start is lost-her
 
@@ -226,7 +228,9 @@ create drawn-at /vec allot
 : modes ( -- )
     here-played? 0= if  exit  then
     down-waits? if  exit  then
-    crossing? if  exit  then   \ (S4: his body's own step through a live doorway - no mode change)
+    crossing? if
+        step @ ['] chase-step =  chasing? or if  0 crossing !  0 cross-t !  else  exit  then
+    then   \ (a stale crossing flag must not freeze the mode machine)
 
     at-a-ladder? if  exit  then   \ (to a ladder or on it: over first)
     reeling @ at-dog @ or if  exit  then   \ (struck: his reaction first; after Hewie)
@@ -241,11 +245,20 @@ create drawn-at /vec allot
     \ (seen with no way to her on foot, his chase gave her up for a search of the room - Pursuer_ChaseFionaHere:
     \ that goes on, stop by stop, while there is still none; the original's search turns back to the
     \ chase only between its steps - Pursuer_BehaviourSearch - never each frame)
+    \ (S4: in the follow step a live seam's open doorway is sight, not a lost target)
+    step @ ['] chase-step = if
+        fiona-seam-sees? fiona-seam-near? or seam-seen !
+    then
+    chasing? if
+        fiona-seam-open? 0= if  0 seam-seen !  then
+    then
+    seam-seen @ if  -1 sees-fiona !  then
+
     sees-fiona @  my-mode @ held-off <> and  no-way-search? 0= and if   \ (held off: going away, not after her)
         \ (after her already, the sight of her is no news: no start at it - the original's comes only out
         \ of his search, Pursuer_BehaviourSearch's action $1C; his lead is 6 / 7 while he is after her)
         my-mode @ after-her <> if  after-her mode!  route-clear  else  7 lead-alarm @ max lead-alarm !  then
-        chasing? 0= if  chase-begin  then  after-t exit
+        chasing? 0= if  chase-begin chase-enter  then  after-t exit
     then
     chasing? if  lost-her  then   \ (lost sight of her: to where she is)
     hewie-played? if   \ (the run: she is elsewhere - his chase follows her trail out, Pursuer_Modes / BehaviourFollow)

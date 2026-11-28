@@ -146,6 +146,7 @@ variable pair-i  variable chase-kind
     t-fail ;
 \ ---- what a chase must have been ----
 : judge ( door? -- )
+    1 #tests +!
     if
         x-frame @ 0< if  s" S4: he never got through the doorway"  chase-fail  exit  then
         x-room1 @ x-room0 @ = if  s" S4: his owner room did not change"  chase-fail  then

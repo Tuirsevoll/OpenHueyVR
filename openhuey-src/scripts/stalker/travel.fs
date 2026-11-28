@@ -279,10 +279,12 @@ create cross-spot /vec allot
 : owner-moved ( -- )
     my-path path-clear  -1 goal-tri !  -1 plan-stale !
     my-at vec@ stuck-at vec!  0 stuck-t !
+    0 crossing !  0 cross-t !   \ (an owner conversion is never a crossing still under way)
+    90 cross-trace-t !   \ S4: a handover or doorway crossing is always traced
     \ A player handover changes the owner room without a cross-step: the chase's
     \ decision state (and any combo/target it carried) belongs to the old room.
     my-mode @ after-her = if
-        -1 combo !  0 combo-step !  chase-begin
+        -1 combo !  0 combo-step !  chase-begin  chase-enter
     then ;
 : owner-check ( -- )   \ (each frame, before anything reads: the room his reads were taken in - stored +1: 0 none yet, as when he has just come in)
     my-room 1+ last-room @ <> if
@@ -351,6 +353,7 @@ fvariable nc-x fvariable nc-y fvariable nc-z  fvariable nn-x fvariable nn-z
     cross-prev-act @ 0<>  or {: chase :}
     owner-moved
     s" cross-done" cross-say
+    attack-trace   \ S4: one close-range line at the conversion itself, before any frame gate
     0 crossing !
     door-passed
     -1 seam-came !
@@ -366,6 +369,7 @@ fvariable nc-x fvariable nc-y fvariable nc-z  fvariable nn-x fvariable nn-z
         after-her mode!
         -1 combo !  0 combo-step !
         chase-begin
+        chase-enter
         cross-prev-want @ dup 0> if  play-now  else  drop  then
         exit
     then
