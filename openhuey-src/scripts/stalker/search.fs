@@ -157,13 +157,19 @@ defer at-a-ladder? ( -- flag )   ' false is at-a-ladder?   \ (his ladder action 
 defer leave-at-random ( -- )   ' noop is leave-at-random   \ (out by an exit at random: stalker/doorway.fs)
 defer out-cancelled ( -- )   ' noop is out-cancelled      \ (his way out given up: stalker/doorway.fs)
 defer cross-here ( -- crossed? )   ' false is cross-here   \ (S4: at a live doorway to her room: stalker/travel.fs)
+: aim-at-her ( -- )  fiona body-tri goal-tri !  fiona body-at vec@ goal-at vec! ;
 : toward-her ( -- )
     -1 step-t +!  step-t @ 0> if  exit  then  30 step-t !
-    round-to-her if  exit  then
+    \ In an owner context that is not the real played room, `room-id` is the
+    \ neighbour: her proxy read is authoritative, and the base game's "round
+    \ her across my room" route must not take the step over and leave goal-at 0.
+    live-ctx?  room-id played-room <>  and 0= if
+        round-to-her if  exit  then
+    then
+    aim-at-her
     fiona body-tri fiona body-at plan 0> 0= if
         out-of-reach 0= if  still-anim play  then  exit
     then
-    fiona body-tri goal-tri !  fiona body-at vec@ goal-at vec!
     live-door-exit 0>= if  played-room goal-room !  after-t  then
     \ (there by his way left - the walkable point nearest her, Debilitas_HeadForFiona's Npc_NearestWalkable: within
     \ 10 of it he stands, Pursuer_BehaviourRun's +0x1590 - not by how far she is: hidden under a bed there is no

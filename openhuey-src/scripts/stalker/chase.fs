@@ -299,6 +299,7 @@ create side-pt /vec allot
 defer gave-up? ( -- flag )   ' false is gave-up?
 : chase-run ( -- )
     1 chase-t +!
+    aim-at-her   \ S4: a chase in an owner context always has her live read as its goal
     hold-off @ if  -1 hold-off +!  then
     act-xt @ execute
     step-done @ if  gave-up? if  exit  then  then
@@ -329,7 +330,8 @@ defer gave-up? ( -- flag )   ' false is gave-up?
     else
         d-her close-reach f> if  seen-far chance# f<= if  walk-at-act seen-far walk-frames hold-for  else  stalk-act seen-far stalk-frames hold-for  then
         else  fdrop stand-watch  0 hold-t !  then
-    then ;
+    then
+    toward-her ;   \ S4: a chase begun after a crossing must plan her live read at once
 ' chase-now is chase-begin
 :noname ( -- flag )  step @ ['] chase-run = ; is chasing?
 :noname ( -- )   \ (lost sight of her - not in the middle of a combo)

@@ -26,7 +26,7 @@ fvariable px0  fvariable py0  fvariable pz0  fvariable fx0  fvariable fy0  fvari
     x fx0 f@ f- fdup f*  y fy0 f@ f- fdup f* f+  z fz0 f@ f- fdup f* f+  0.01e f> ;
 : check-drawn ( -- )  drawn? 0= if  s" S4: the crossed-to figure is not drawn" t-fail  then ;
 \ the test's own hold: after a forced crossing the AI would otherwise chase straight back
-: hold-him ( -- )  [: 0 out-going !  -1 making-for !  ['] noop step !  no-search search-phase !  -1 entering ! ;] his ;
+: hold-him ( -- )  [: 0 out-going !  -1 making-for !  ['] noop step !  0 repath-her !  no-search search-phase !  -1 entering ! ;] his ;
 \ S4: run until his body's owner is `room` (the crossing is complete), at most `frames`.
 : until-room ( room frames -- )
     {: room n :}
@@ -159,6 +159,8 @@ his-pos
 1 run-frames
 T{ his-moved? -> 0 }T
 testing a chase through the live doorway: her read is its goal, the chase step carries it on
+his-pos
 one-chase
+T{ his-moved? -> -1 }T
 full-suite
 test-summary

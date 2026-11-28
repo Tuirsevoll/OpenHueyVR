@@ -3643,21 +3643,30 @@ int roomseamless_seam_floor(void) {
     return 1;
 }
 
-void roomseamless_live_trace_state(int owner, int read_room, int read_tri, Vec3 read, float dist,
-                                   float ai_dist, int mode, int goal_room, Vec3 target) {
+void roomseamless_live_trace_state(int owner, int read_room, int read_tri, Vec3 read, float ai_dist,
+                                   int mode, int goal_room, Vec3 target, int anim,
+                                   unsigned long long step, int step_t, int step_kind, int want,
+                                   int path, int exit) {
     HBody *pb = hactor_body(gCamDir.player);
     HBody *me = hactor_self() >= 0 ? hactor_body(hactor_self()) : NULL;
+    float dist = 0.0f;
 
+    if (me != NULL && me->has) {
+        float dx = read.x - me->pos[0], dy = read.y - me->pos[1], dz = read.z - me->pos[2];
+
+        dist = sqrtf(dx * dx + dy * dy + dz * dz);   /* (the converted read and his owner-local place) */
+    }
     slog("live-cross-state: frame=%ld id=%d name=%s owner=ST_%03X read_room=ST_%03X "
          "read_tri=%d read=(%.2f %.2f %.2f) real_room=ST_%03X real=(%.2f %.2f %.2f) "
          "dist=%.2f ai_dist=%.2f mode=%d goal_room=ST_%03X target=(%.2f %.2f %.2f) "
-         "played=ST_%03X ctx=%d pending=%d body_tri=%d\n",
+         "played=ST_%03X ctx=%d pending=%d body_tri=%d anim=%d step=%llu step_t=%d step_kind=%d "
+         "want=%d path=%d exit=%d\n",
          (long)gEngine.ticks, hactor_self(), hactor_name(hactor_self()), owner, read_room,
          read_tri, read.x, read.y, read.z, pb != NULL && pb->has ? pb->room : -1,
          pb != NULL && pb->has ? pb->pos[0] : 0.0f, pb != NULL && pb->has ? pb->pos[1] : 0.0f,
          pb != NULL && pb->has ? pb->pos[2] : 0.0f, dist, ai_dist, mode, goal_room, target.x,
-         target.y, target.z, gEngine.room.id, sCtxDepth, sPending,
-         me != NULL && me->has ? me->tri : -1);
+         target.y, target.z, roomseamless_live_ctx_played(), sCtxDepth, sPending,
+         me != NULL && me->has ? me->tri : -1, anim, step, step_t, step_kind, want, path, exit);
 }
 
 int roomseamless_live_leg_tri(void) {

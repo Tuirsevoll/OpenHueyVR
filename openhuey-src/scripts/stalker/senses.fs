@@ -5,7 +5,8 @@
 IN: stalker.senses
 USING: engine game-state actors messages common facts flag-names paths vectors stalker.state ;
 
-: my-at ( -- v )  self body-at ;
+create senses-at /vec allot
+: my-at ( -- v )  self body-at vec@ senses-at vec! senses-at ;   \ (copy: a proxy read may be overwritten)
 : fiona ( -- id )  fiona-cached @ ;
 : hewie ( -- id )  hewie-cached @ ;
 : here? ( id -- flag )   \ in the game and in my room
@@ -14,6 +15,7 @@ USING: engine game-state actors messages common facts flag-names paths vectors s
 \ never - the walk's -1 is a wall)
 : live-read? ( id -- flag )   \ S4: in his owner context she may be in the played room, still a live read
     dup here? if  drop true exit  then
+    live-ctx? if  drop true exit  then   \ (the owner context converts both reads)
     seamless-on? self body-room room-live? and
     swap body-room room-live? and ;
 : straight? ( id mask -- flag )
@@ -31,7 +33,7 @@ USING: engine game-state actors messages common facts flag-names paths vectors s
     else
         \ in a live seamless room the converted read is authoritative: a path that cannot cross
         \ the doorway must not leave him seeing her as unreachable forever
-        seamless-on? self body-room room-live? and if  my-at who body-at vec-dist  else  -1e  then
+        seamless-on? self body-room room-live? and  live-ctx? or if  my-at who body-at vec-dist  else  -1e  then
     then ;
 
 \ ---- sight: within his range and half an angle either side of where he looks, and nothing

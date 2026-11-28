@@ -340,11 +340,17 @@ L4 may refine this list when the place instance can record deferred beats.
   another drawn room (`live-read?`, not just the same owner room), so `foot-dist` is not `-1`
   merely because she is on the played side of the seam. `toward-her` writes her live read to
   `goal-tri`/`goal-at` on every replan, so after a crossing the target follows Fiona instead of
-  staying at `cross-done`'s landing point. A live seam doorway is not a base door for
-  `door-watch`/`backing-from-door`; `door-passed` also clears `push-exit`, so the `$404`
+  staying at `cross-done`'s landing point; the same aim is refreshed while a chase runs.
+  `round-to-her` is skipped inside a neighbour owner context (the proxy read is authoritative).
+  A crossing into a neighbour always sets `repath-her`; the frame runs that repath after
+  `modes`, so no other step can replace it before it plans. A live seam doorway is not a base
+  door for `door-watch`/`backing-from-door`; `door-passed` also clears `push-exit`, so the `$404`
   step-back cannot replace the chase step after a crossing. `live-cross-state` logs, for 90
   frames after each crossing, the owner, the Fiona place the AI read (room, triangle, local),
-  her real place, both distances, the AI mode and the current path target.
+  her real place, both distances, the AI mode, the path target, `anim`, `step`, `step_t`,
+  `step_kind`, the wanted walk animation, path state and live-door exit. It reports the real
+  played room (`played-room`) rather than the context room, and computes `dist` from the
+  converted read and his owner-local body.
   **Trace**: every crossing logs `live-trace: cross-start|cross-done|cross-offscreen|
   cross-offscreen-done id= name= owner=ST_... tri= pos=(...) goal=ST_... local=(...) fade=...
   alpha=... doorway-fade=...`; `cross-start`'s local is the owner-side approach, `cross-done`'s is
@@ -356,9 +362,10 @@ L4 may refine this list when the place instance can record deferred beats.
   same doorway is then crossed **ten times in a row** with every end in the room beyond, the body
   drawn, and one `inv: cross` per trip. A real chase crosses the door with `mode=0`, a valid
   `read_tri`/`ai_dist`, `goal-at` at Fiona's read and the chase step intact (the test also ran
-  five times headless with `live-cross-state`). A player handover (`seamless-go`) during his
-  crossing ends with both in ST_012 and him still drawn. The played room changes only at the
-  crossing point;
+  five times headless with `live-cross-state`); its trace records the step, wanted walk and path
+  so a held or standing step is visible. A player handover (`seamless-go`) during his crossing
+  ends with both in ST_012 and him still drawn. The played room changes only at the crossing
+  point;
   every crossing trace shows `fade=0.00`. The room, seam and layout checks are green on the same
   build. **Sean's checkpoint**: let Debilitas wander through a door between two rooms you can see
   - no pop, teleport or fade; watch 2 minutes (never scattered or lost); a chase through a

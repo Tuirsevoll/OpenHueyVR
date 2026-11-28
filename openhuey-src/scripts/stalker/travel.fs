@@ -267,23 +267,35 @@ create cross-spot /vec allot
     live-trace-cross ;
 : cross-read-reset ( -- )   \ S4: no cached Fiona distance or old room path once the owner changes
     my-path path-clear  -1 goal-tri !  -1 making-for !  0e to-door f!
-    0e 0e 0e goal-at vec!  -1e d-fiona f!  0 sees-fiona ! ;
-: cross-state-trace ( -- )   \ S4: owner, the Fiona the AI reads, its distance, mode and path target
+    0e 0e 0e goal-at vec!  -1e d-fiona f!  0 sees-fiona !  0 step-t !  0 step-done ! ;
+create cross-read-at /vec allot
+: step-kind ( -- n )   \ (1 chase-step, 2 walking, 3 noop, 4 another step)
+    step @ ['] chase-step = if  1 exit  then
+    step @ ['] walking = if  2 exit  then
+    step @ ['] noop = if  3 exit  then  4 ;
+: cross-state-trace ( -- )   \ S4: owner, the Fiona the AI reads, its distance, mode, target and walk
     my-room
     fiona body-room
     fiona body-tri
     my-mode @
     goal-room @
-    fiona body-at vec@
-    fiona body-at my-at vec-dist
-    fiona foot-dist
+    anim @
+    step @
+    step-t @
+    step-kind
+    mode-walk
+    my-path path-left?
+    live-door-exit
+    fiona body-at vec@ cross-read-at vec!
+    cross-read-at vec@
+    d-fiona f@ fdup f0< if  fdrop cross-read-at my-at vec-dist  then
     goal-at vec@
     live-cross-state ;
 : cross-done ( -- )
     my-mode @ after-her =  sees-fiona @  or  lead @ pull-fiona =  or {: chase :}
     cross-read-reset
     chase if  after-her mode!  then
-    my-at vec@ goal-at vec!
+    aim-at-her
     s" cross-done" cross-say
     0 crossing !
     door-passed
@@ -294,11 +306,14 @@ create cross-spot /vec allot
     1 door-i +!
     -1 making-for !  0 knock-t !  0 entering !  0 barging !  0 out-going !  0 wandering-out !
     0 cross-t !
-    my-room room-id = if
+    my-room played-room = if
         my-mode @ after-her = if  after-t  then
         come-into-play exit
     then
-    search-again ;
+    \ S4: he crossed into a neighbour. Whatever mode the doorway interrupted, the
+    \ next owner-context frame must rebuild a chase toward her converted read.
+    -1 repath-her !
+    exit ;
 : cross-line! ( -- ok? )   \ S4: the crossing's doorway line, read afresh in its owner's frame
     cross-exit @ live-door-line 0= if
         fdrop fdrop fdrop fdrop fdrop fdrop  false exit
