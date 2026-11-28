@@ -79,8 +79,8 @@ create blow-b /vec allot
     self body-tri my-at v self body-mask v-walk t <> ;
 
 \ ---- the combo: at her, or at Hewie while he is after him (stalker/bitten.fs) ----
-: quarry ( -- id )  at-dog @ if  hewie  else  fiona  then ;
-: d-quarry ( F: -- d )  at-dog @ if  d-hewie  else  d-fiona  then  f@ ;
+: quarry ( -- id )  at-dog @ hewie target-live? and if  hewie  else  fiona  then ;
+: d-quarry ( F: -- d )  at-dog @ hewie target-live? and if  d-hewie  else  d-fiona  then  f@ ;
 defer to-stand ( -- )
 : combo-over ( -- )   \ (its move no longer his act: none left to run - Pursuer_BehaviourEnded's state reset)
     -1 combo !  0 combo-step !  -1 step-done !  0 unshaken !  ['] noop act-xt ! ;

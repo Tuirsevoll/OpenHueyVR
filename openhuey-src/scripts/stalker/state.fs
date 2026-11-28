@@ -227,7 +227,9 @@ state: stalker-state
   /vec field cross-at  /vec field cross-n  cell field cross-t
   \ S4: a walk that makes no headway (stalker/travel.fs `stuck-check`)
   /vec field stuck-at  cell field stuck-t
-  cell field cross-epoch         \ the played-room epoch the crossing's line belongs to
+  cell field cross-epoch
+  cell field cross-prev-step  cell field cross-prev-step-t  cell field cross-prev-step-done
+  cell field cross-prev-act  cell field cross-prev-act-xt  cell field cross-prev-want         \ the played-room epoch the crossing's line belongs to
   cell field seam-came           \ S4: the current room was reached through a live seam on foot
   cell field seam-floor-t        \ S4: frames left to keep the converted triangle as the floor
   cell field cross-trace-t       \ S4: frames of post-crossing Fiona-read/state tracing left

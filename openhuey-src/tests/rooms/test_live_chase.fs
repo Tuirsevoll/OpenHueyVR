@@ -139,7 +139,11 @@ variable w-door
 
 variable pair-i  variable chase-kind
 : chase-fail ( addr len -- )   \ (said with which chase it was: its number and kind)
-    ." [chase " pair-i @ 1- . chase-kind @ . ." frame " frame# @ . ." still " still-max @ . ." mis " mis-max @ . ." ] "  t-fail ;
+    ." [chase " pair-i @ 1- . chase-kind @ . ." frame " frame# @ . ." still " still-max @ . ." mis " mis-max @ . ." ] "
+    [:
+        ." state " self body-room . room-id . d-fiona f@ f. anim @ . chase-act @ . step-kind . in-attack @ . hold-off @ . attack-angle f. same-floor? . my-mode @ . combo @ . chasing? . x-frame @ . cr
+    ;] his
+    t-fail ;
 \ ---- what a chase must have been ----
 : judge ( door? -- )
     if

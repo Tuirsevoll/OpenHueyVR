@@ -278,7 +278,12 @@ create cross-spot /vec allot
 \ are measured anew each frame from the converted read; they are not kept here.
 : owner-moved ( -- )
     my-path path-clear  -1 goal-tri !  -1 plan-stale !
-    my-at vec@ stuck-at vec!  0 stuck-t ! ;
+    my-at vec@ stuck-at vec!  0 stuck-t !
+    \ A player handover changes the owner room without a cross-step: the chase's
+    \ decision state (and any combo/target it carried) belongs to the old room.
+    my-mode @ after-her = if
+        -1 combo !  0 combo-step !  chase-begin
+    then ;
 : owner-check ( -- )   \ (each frame, before anything reads: the room his reads were taken in - stored +1: 0 none yet, as when he has just come in)
     my-room 1+ last-room @ <> if
         last-room @ 0<> if  owner-moved  then
@@ -342,6 +347,8 @@ fvariable nc-x fvariable nc-y fvariable nc-z  fvariable nn-x fvariable nn-z
     goal-at vec@
     live-cross-state ;
 : cross-done ( -- )   \ (the route's door walked: his body is the room beyond's - the doors' bookkeeping, then on as in the room)
+    my-mode @ after-her =  sees-fiona @  or  lead @ pull-fiona =  or
+    cross-prev-act @ 0<>  or {: chase :}
     owner-moved
     s" cross-done" cross-say
     0 crossing !
@@ -353,6 +360,15 @@ fvariable nc-x fvariable nc-y fvariable nc-z  fvariable nn-x fvariable nn-z
     1 door-i +!
     -1 making-for !  0 knock-t !  0 entering !  0 barging !  0 out-going !  0 wandering-out !
     0 cross-t !
+    chase if
+        cross-prev-step @ step !  cross-prev-step-t @ step-t !  cross-prev-step-done @ step-done !
+        cross-prev-act @ chase-act !  cross-prev-act-xt @ act-xt !
+        after-her mode!
+        -1 combo !  0 combo-step !
+        chase-begin
+        cross-prev-want @ dup 0> if  play-now  else  drop  then
+        exit
+    then
     my-room played-room = if
         my-mode @ after-her = if  after-t  then
         come-into-play exit
@@ -419,6 +435,9 @@ fvariable nc-x fvariable nc-y fvariable nc-z  fvariable nn-x fvariable nn-z
     mode-walk play  ['] cross-walking step! ;
 : cross-start ( e room' exit' -- )   \ (his route's door: a walk through a live doorway)
     cross-exit-to !  cross-room !  cross-exit !
+    step @ cross-prev-step !  step-t @ cross-prev-step-t !  step-done @ cross-prev-step-done !
+    chase-act @ cross-prev-act !  act-xt @ cross-prev-act-xt !
+    my-mode @ after-her = if  mode-walk  else  anim @  then  cross-prev-want !
     cross-room @ goal-room !
     -1 crossing !  0 cross-t !  0 seam-came !  0 seam-floor-t !  0 cross-trace-t !
     room-epoch cross-epoch !

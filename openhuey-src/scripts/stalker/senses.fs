@@ -10,6 +10,9 @@ USING: engine game-state actors messages common facts flag-names paths vectors s
 : hewie ( -- id )  hewie-cached @ ;
 : here? ( id -- flag )   \ in the game and in my room
     dup 0< if  drop false exit  then  dup body? 0= if  drop false exit  then  body-room self body-room = ;
+: target-live? ( id -- flag )   \ S4: a freed/undrawn room is not a valid target
+    dup 0< if  drop false exit  then  dup body? 0= if  drop false exit  then
+    body-room room-live? ;
 \ walking straight from him to someone over the mask reaches their triangle (one off the floor:
 \ never - the walk's -1 is a wall)
 : live-read? ( id -- flag )   \ S4: in his owner context she may be in the played room, still a live read
@@ -88,11 +91,18 @@ create round-pt /vec allot
     self body-room room-id <> if
         -1e d-fiona f!  -1e d-hewie f!  0 sees-fiona !  0 sees-hewie !  exit
     then
-    sense-turn @ if  fiona foot-dist d-fiona f!  else  hewie foot-dist d-hewie f!  then
-    sense-turn @ 0= sense-turn !
+    seamless-on? self body-room room-live? and if
+        fiona foot-dist d-fiona f!
+        hewie target-live? if  hewie foot-dist d-hewie f!
+        else  -1e d-hewie f!  0 at-dog !  then
+    else
+        sense-turn @ if  fiona foot-dist d-fiona f!  else  hewie foot-dist d-hewie f!  then
+        sense-turn @ 0= sense-turn !
+    then
     self body-yaw head-yaw f@ f+ angle-wrap view-heading f!   \ (his head's turn added: Npc_WhoAround; stalker/head.fs)
     fiona here? if  fiona-in-reach?  else  false  then  sees-fiona !
-    hewie here? if  hewie-in-reach?  else  false  then  sees-hewie ! ;
+    hewie target-live? if  hewie here? if  hewie-in-reach?  else  false  then  else  false  then  sees-hewie !
+    hewie target-live? 0= if  0 hunting-dog !  then ;
 \ a noise heard this frame (the acoustics actor: its heard / heard-nothing) - NPC_HearNoise
 : hear ( loud room tri source -- )  heard-source !  heard-tri !  heard-room !  heard-loud !  -1 did-hear ! ;
 : heard-none ( -- )  0 did-hear ! ;
