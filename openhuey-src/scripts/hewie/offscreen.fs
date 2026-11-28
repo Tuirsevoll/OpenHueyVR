@@ -140,13 +140,33 @@ create ex-at /vec allot
     dup stay-act =  over stay-a-while-act = or  over wait-a-while-act = or
     over sit-then-stay-act = or  over lie-then-stay-act = or  over stand-then-stay-act = or
     swap drop ;
+defer live-follow-to-her ( -- )   ' noop is live-follow-to-her   \ (S6: the owner room walks him over)
+: live-follow-exit? ( e -- flag )
+    hewie-live-on @ 0= if  drop false exit  then
+    dup his-room swap room-exit-leads drop {: target :}
+    target room-live? ;
+: live-follow-call? ( code -- flag )   \ (S6: come / come back / help called from a live neighbour)
+    hewie-live-on @ 0= if  drop false exit  then
+    dup come-cmd = over come-back-cmd = or over help-cmd = or
+    0= if  drop false exit  then  drop
+    his-room played-room <>  his-room room-live?  and ;
 : fiona-left ( exit -- )
+    {: e :}
     live-fiona-left
     \ (a script that has him lets go first - Hewie_FullStop, vtable +0x90 - so he decides to follow her;
     \ before 0.2.42 he stayed held, and as the script let go his default wiped the decision: left behind)
     his-busy @ if  0 his-busy !  0 his-was-busy !  full-stop  then
-    his-room room-id <> if  drop exit  then
-    his-hp @ 0=  hard-mode? floor-free? 0= or and if  1 hp!  hurt-cond cond!  then
+    his-room room-live? if
+        e live-follow-exit? if
+            1 live-hewie-cross
+            s" follow" live-hewie
+            live-follow-to-her
+            exit
+        then
+    then
+    his-room room-id <> if  exit  then
+    e
+    his-hp @ 0=  hard-mode? floor-free? 0=  or and if  1 hp!  hurt-cond cond!  then
     0 his-2b !  hewie-floor body-mask!
     avoid-clear  0 his-at-door !  1 his-hide !
     dup 0< 0= if  dup exit-reachable? if  0 his-hide !  1 his-at-door !  then  then

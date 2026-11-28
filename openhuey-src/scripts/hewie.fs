@@ -69,8 +69,8 @@ behaviour hewie-own
       -1 his-heard-src !  0 hewie-noise acoustics-id send listen   \ (Character_Hearing: any noise but his own)
       #creatures 0 do  -1 i cells cr-ids + !  100 i cells cr-ages + !  loop  -1 his-meet !  -1 his-treat ! ;   \ (no meeting asked)
   on game-loaded ( -- )  0 dress ;   \ (a game loaded: his files loaded afresh, DogModel's)
-  on join-fiona ( -- )  fiona-id his-fiona !  room-id fiona-room !  join  1 his-model @ cast-as ;
-  on part-from-fiona ( -- )  part  1 -1 cast-as ;
+  on join-fiona ( -- )  fiona-id his-fiona !  room-id fiona-room !  hewie-played? if  -1 hewie-live-on !  then  join  1 his-model @ cast-as ;
+  on part-from-fiona ( -- )  0 hewie-live-on !  0 live-hewie-cross  part  1 -1 cast-as ;
   on hewie-costume ( kind -- )  dress ;
   on partner-interrupted ( -- )  along? his-busy @ 0= and if  to-default  then ;   \ (Hewie_BackToIdle)
   on hewie-yelp ( time anim -- )  his-yelp-anim !  dup 0< if  drop  else  his-yelp !  then ;   \ (the story's 0x77: Hewie_SetAnim)
@@ -161,7 +161,7 @@ behaviour hewie-own
   on activate ( -- )  0 his-2b !  0 his-2d !  0 his-stay !  100 hp!  hewie-played? if  start-afresh  then ;   \ (+0xF3588 cleared too)   \ (the story's 0x15, Hewie_Activate: afresh, at full health - in the run, played: Hewie_StartScene)
   on characters-still ( on -- )  his-held-still ! ;   \ (OpenHuey's: a reading on the dimmed screen)
   on tick ( -- )   \ (a scene having him - Character_Disable - his frame waits: the scene moves his model)
-      along? his-held-still @ 0= and  flag-names:panic-starting facts:state-flag? 0= and if  model scene-has? dup his-in-cast !  if  tell-doing  else  frame  then  else  tell-doing  then
+      along? his-held-still @ 0= and  flag-names:panic-starting facts:state-flag? 0= and if  model scene-has? dup his-in-cast !  if  tell-doing  else  owner-tick  then  else  tell-doing  then
       -1 his-heard !  0 his-signals ! ;
   \ what he hears (the acoustics, each frame's end), the danger's signals, who has hold of her
   on heard ( loud room tri door source -- )  his-heard-src !  2drop  his-heard-room !  drop ;

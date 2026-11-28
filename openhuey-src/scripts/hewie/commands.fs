@@ -3,7 +3,7 @@
 \ (Fiona_HewieReact: his patience and the praise he's due), and the meeting by his side for a
 \ praise, a scolding or "stay" (Hewie_JointAction, Hewie_FindSpot, his calls 12: Hewie_StateBlock).
 IN: hewie.commands
-USING: engine actors common facts paths vectors messages hewie-names hewie.state hewie.body hewie.tables hewie.anims hewie.model hewie.moving hewie.states hewie.actions hewie.fetch ;
+USING: engine actors common facts paths vectors messages hewie-names hewie.state hewie.body hewie.tables hewie.anims hewie.model hewie.moving hewie.states hewie.offscreen hewie.actions hewie.fetch ;
 
 \ ---- how her doing strikes him (Fiona_HewieReact; D_003B2520 by hewie-reaction: the patience it
 \ costs while he waits, and 1 in n that he's due a praise when she is near) ----
@@ -67,6 +67,7 @@ create reactions  300 , 1 ,  300 , 1 ,  300 , 1 ,  750 , 1 ,  150 , 1 ,  1500 , 
     dup if  by-chance  then ;
 \ Hewie_ActOnCommand: true if he took it up
 : act-on-command ( code -- flag )
+    dup live-follow-call? if  drop  live-follow-start  s" call" live-hewie  true exit  then
     his-away @ if  act-away exit  then
     case
         stay-cmd of  heard-her-act sit-then-stay-act want  obeys  true  endof

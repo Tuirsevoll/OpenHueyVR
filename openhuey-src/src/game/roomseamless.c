@@ -117,6 +117,7 @@ static Vec3 sFromPos;            /* Fiona's place in the old room, at the load *
 static float sFromYaw;
 static Mat4 sWFrom, sWTo, sTFromTo;
 static int sArrivalTaken, sHewieTaken;
+static int sHewieLiveCross;      /* S6: his own walk through a live doorway is enabled */
 static long sStartTick;
 static long sCooldownUntil;
 static Uint64 sLoadT0, sLoadNs;
@@ -2505,6 +2506,11 @@ int roomseamless_hewie_here(int id) {
     if (b == NULL || !b->has || b->room != sFrom) {
         return 0;
     }
+    /* S6: his owner room is drawn beside the played one: he walks over on its floor, never the
+     * handover's 40-unit placement. A freed room keeps the base path. */
+    if (sHewieLiveCross && roomseamless_live_room(b->room)) {
+        return 0;
+    }
     dx = b->pos[0] - sFromPos.x;
     dz = b->pos[2] - sFromPos.z;
     d = sqrtf(dx * dx + dz * dz);
@@ -3522,8 +3528,9 @@ static void live_body_cross_tick(Engine *e) {
         if (name == NULL) {
             name = "";
         }
-        if (id == gCamDir.player || strncmp(name, "hewie", 5) == 0) {
-            s->have = 0;   /* (hers is the handover; his is L9) */
+        if (id == gCamDir.player ||
+            ((name != NULL && strncmp(name, "hewie", 5) == 0) && !sHewieLiveCross)) {
+            s->have = 0;   /* (hers is the handover; his until S6 says walk) */
             continue;
         }
         if (sCrossTick[id] == live_tick_mark()) {
@@ -3625,6 +3632,10 @@ static void live_body_cross_tick(Engine *e) {
                          "there: it stays in its room\n", name[0] != 0 ? name : "a body", from_room,
                          to_room);
                     continue;
+                }
+                if (strncmp(name, "hewie", 5) == 0) {
+                    slog("live: hewie-cross frame=%ld owner=ST_%03X->ST_%03X pos=(%.2f %.2f %.2f) tri=%d\n",
+                         (long)gEngine.ticks, from_room, b->room, b->pos[0], b->pos[1], b->pos[2], b->tri);
                 }
                 if (have_target) {
                     slog("inv: cross frame=%ld order=body-before-player id=%d name=%s "
@@ -3928,6 +3939,10 @@ void roomseamless_live_detection(int room, int ctx, int sight, int hearing, floa
 
 void roomseamless_live_cry(int room, int ctx, float dist, float angle) {
     slog("live-cry: room=ST_%03X ctx=%d d=%.2f angle=%.3f\n", room, ctx, dist, angle);
+}
+
+void roomseamless_live_hewie_cross(int on) {
+    sHewieLiveCross = on != 0;
 }
 
 void roomseamless_live_attack_state(int tri, int here, int in_reach, int fiona_in_reach, int sees,

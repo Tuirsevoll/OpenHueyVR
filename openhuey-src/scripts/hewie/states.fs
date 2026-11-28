@@ -559,6 +559,39 @@ create kn-at /vec allot
         then
     then ;
 \ Hewie_StateSetOff: once standing, the way planned (no way: the default action)
+: live-target-to-her ( -- flag )   \ (S6: his owner-side point through the open seam)
+    her body-tri her body-at live-door-target {: target :}
+    target 0< live-door-exit 0< or if  false exit  then
+    target his-to-tri !
+    target tri-center his-to vec!
+    his-at his-to heading-to his-to-yaw f!
+    true ;
+: live-door-go ( -- )   \ (S6: step on the owner floor to the opening, then through its plane)
+    live-door-exit dup 0< if  drop exit  then
+    live-door-line 0= if  fdrop fdrop fdrop fdrop fdrop fdrop  exit  then
+    {: F: cx cy cz nx nz half :}
+    his-at v.x sf@ cx f- fdup f*  his-at v.z sf@ cz f- fdup f*  f+ fsqrt {: F: d :}
+    d 2e f> if
+        cx his-at v.x sf@ f- d f/ 1.6e f*  his-at v.x sf@ f+
+        cy
+        cz his-at v.z sf@ f- d f/ 1.6e f*  his-at v.z sf@ f+
+    else
+        cx nx 2e f* f+  cy  cz nz 2e f* f+
+    then  his-place
+    walk-pose keep-pose ;
+: st-live-follow ( -- )
+    her-with? if  0 away!  0 his-hide !  to-default exit  then
+    live-target-to-her 0= if  to-default exit  then
+    live-door-go ;
+: live-follow-start ( -- )   \ (S6: from a live owner room, follow her on foot to the seam)
+    0 his-hide !  0 his-at-door !  0 his-2b !  0 his-2d !  -1 his-yelp !
+    0 away!  free-mode his-mode !  go-there-act his-action !
+    his-path path-clear  -1 his-to-tri !
+    0 his-t1 !  0 his-t2 !  his-yaw his-heading f!
+    1 hewie-live-follow !  1 live-hewie-cross
+    s" follow" live-hewie
+    ['] st-live-follow behave ;
+
 : st-set-off ( -- )
     slide-root
     his-to-anim @ -1 = if

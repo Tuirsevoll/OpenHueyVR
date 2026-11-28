@@ -29,7 +29,15 @@ USING: engine actors common facts paths vectors messages hewie-names hewie.state
 
 \ ---- Hewie_Upkeep: his timers, health and mood each frame ----
 : upkeep ( -- )
-    his-room room-id <> away!
+    his-room room-id <> if
+        his-room room-live? hewie-live-follow @ and if
+            0 away!  1 hewie-live !
+        else
+            hewie-live @ if  s" fallback" live-hewie  0 hewie-live !  then
+            1 away!
+        then
+    else  0 hewie-live !  0 away!  0 his-hide !
+    then
     his-cooldown @ if  -1 his-cooldown +!  then
     his-cond @ down-cond <>  his-hp @ 0<> and  his-hp @ 100 < and if   \ (a point of health back every 300 frames)
         -1 his-hurt-t +!  his-hurt-t @ 0<= if  300 his-hurt-t !  his-hp @ 1+ 100 min hp!  then
@@ -592,13 +600,30 @@ $1F constant bite-bone   \ (his head: where his bite is)
     his-yaw his-yaw-was f!  his-action @ his-last-action !  his-alert @ his-alert-was !
     0 his-smells !  move-sub  show-him  pet-hands  tell-doing ;
 
+: owner-tick ( -- )   \ (S6: his owner room live beside the played one: his own floor's frame)
+    his-room room-id = if  frame  his-away @ 0= if  1 him-model act.visible l!  then  exit  then
+    his-room room-live? hewie-live-follow @ and if
+        his-room live-ctx-enter if
+            frame
+            his-away @ 0= if  1 him-model act.visible l!  then
+            live-ctx-leave
+        else
+            hewie-live @ 0= if  s" fallback" live-hewie  then
+            1 away!  0 hewie-live !
+        then
+    else
+        frame
+        his-away @ 0= if  1 him-model act.visible l!  then
+    then ;
+' live-follow-start is live-follow-to-her
+
 \ Hewie_StartScene: calm, his default action - in the run, played afresh (hewie/steered.fs)
 : start-afresh ( -- )
     hewie-played? if  played-afresh exit  then
     ['] st-calm his-mood-act !  choose-act 0 set-action ;
 \ Hewie_Activate: his state as he comes into the game (calm, the default action)
 : fresh ( -- )
-    -1 his-done !  0 his-busy !  -1 his-meet !  -1 his-target !  -1 his-target2 !  -1 his-look-char !  -1 his-door !  -1 his-noise-room !
+    -1 his-done !  0 his-busy !  0 hewie-live !  0 hewie-live-follow !  -1 his-meet !  -1 his-target !  -1 his-target2 !  -1 his-look-char !  -1 his-door !  -1 his-noise-room !
     vr-paw-release  0 his-paw-held !  0 his-paw-grabbed !  0 his-paw-shakes !
     2 his-way !   \ (Hewie_Activate: either half)
     no-call his-call !  $FF his-by !  -1 his-yelp !  -1 his-snd-anim !  1e his-floor-k f!

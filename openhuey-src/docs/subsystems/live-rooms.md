@@ -363,11 +363,14 @@ L4 may refine this list when the place instance can record deferred beats.
   **S5 detection from a live neighbour**: while his tick runs in a drawn owner room (`live-ctx?`), a waiting/searching stalker lets the ordinary senses see or hear Fiona in the played room through an open seam: `fiona-live-detect?` admits `fiona-seam-sees-s5?` (view range/angle at the converted read), `fiona-seam-near-s5?` (under 40), or `fiona-heard-through-seam?` (a Fiona noise whose heard room is her real room), resolved by `live-seam-to?` from the seam transform and an open door. The normal `modes` re-entry calls `chase-begin`; there is no detection-only chase path. `fiona-seam-sees?`/`near?` keep the S4 follow-step behaviour and the original 20-unit near check.
   **The "there" cry**: `notice-cry` runs at the head of `chase-seen`, logs one `live-detect: room=... ctx=... d=... angle=... sight=... hearing=...` line and one `live-cry` line, plays `start-cry`, and raises `noticed`/`cries` once. The cry is not replayed by `owner-moved`, `cross-done`, a room load/swap, or another sight in the same detection; `search-again` (a real loss) clears it. The tests count `cries`, so a four-door chase must total one.
   **No snap**: the base place-at-exit / come-through / barge-in / leave-door / stop-at-door paths already refuse a live seam (`seam-between?`), and `placed-anywhere` refuses a live owner room. Only rooms that are not drawn, non-seam doors and Original mode keep the old doorway placement. A crossing is the S4 owner-frame walk; the S5 tests reset the jump sample at an owner change and fail on any same-owner move over 3 units.
+  **S6: Hewie on his own feet in a live room**: when his owner room is live, `upkeep` keeps `his-away` false and `on tick` runs `owner-tick` in that room's context; his model is shown there. `fiona-left` starts a live follow instead of `1 away!`/`-1 body-tri!`: `live-follow-start` walks him to the opening in his owner frame, and C's body-only owner conversion (`live_body_cross_tick`, now enabled for him while armed) puts him in the played room. `fiona-left`/the next `upkeep` log `live: hewie-follow`, each crossing logs `live: hewie-cross`, and a lost live room logs `live: hewie-fallback` and returns to the base off-screen path. The base handover's 40-unit `Hewie came too` placement and its no-floor fallback are skipped for live seams. A come/come-back/help call from a live neighbour, including the voice command's normal `fiona-command` path, takes the same live follow.
+  `rooms_test_hewie_live` drives him 5 m behind Fiona through ST_019/ST_01A and ST_019/ST_01B, asserts he crosses, stays visible/not hidden, and reaches the far room without a same-owner move over 3 units; it then calls him from the next room and checks the same. The test files are headless and hidden; no focus API is used.
   `rooms_test_seam_chase` reproduces the desktop case: she crosses first, he is left 100 back in
   the neighbour context (over 40 away), action 24 starts, and he must return to the chase and
   pick an attack without a hit. It also drives S5 detection in both directions through the
   ST_019/ST_01A and ST_019/ST_01B doorways, checks one cry and no same-owner jump, and runs a
   four-door chase whose total cry count must stay one.
+
 
   **Trace**: every crossing logs `live-trace: cross-start|cross-done|cross-offscreen|
   cross-offscreen-done id= name= owner=ST_... tri= pos=(...) goal=ST_... local=(...) fade=...
@@ -411,7 +414,8 @@ L4 may refine this list when the place instance can record deferred beats.
 - L8 `live_body_cross`: **S4 (done)** for a body's own step through a live doorway - converted in
   its owner frame, logged `inv: cross`, never a swap. The old off-screen doorway/exit teleports
   remain for rooms that are not drawn, Original mode and Hewie (L9).
-- L9 Hewie's cross-room follow.
+- L9 Hewie's cross-room follow: **S6 (done)** for a live seam (his own walk and body-only owner
+  change); rooms that are not drawn and Original mode still use his off-screen path.
 - L10 drop-out, saves and performance measurement.
 
 The per-room stores in the inventory are **not yet swapped** for loot, vases, levers, mirror,

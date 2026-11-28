@@ -5,7 +5,8 @@
 \ Headless and hidden: the test window never takes focus.
 \   build/openhuey-src/openhuey --test openhuey-src/tests/rooms/test_seam_chase.fs
 IN: test-seam-chase
-USING: stalker-names tester engine game-state actors messages room-names game debug doors paths flag-names facts vectors stalker stalker.state stalker.anims stalker.moving stalker.travel stalker.search stalker.senses stalker.chase stalker.attack stalker.pursue stalker.names fiona.state ;
+USING: stalker-names tester engine game-state actors messages room-names game debug doors paths flag-names facts vectors stalker stalker.state stalker.anims stalker.moving stalker.travel stalker.search stalker.senses stalker.chase stalker.attack stalker.pursue stalker.names fiona.state hewie.state ;
+0 hewie-live-on !
 
 : his ( xt -- x )  game:debilitas enter  execute  leave-actor ;
 : ctx-run ( xt -- )   \ (as him, in his own room's context when it is not the one played)
@@ -65,8 +66,10 @@ variable put-ctx
     room-id r = 0= if  e seamless-go drop  r 150 run-frames  then ;
 : setup-pair-at ( p ep q eq -- )
     {: p ep q eq :}
+    0 hewie-live-on !  0 live-hewie-cross
     p room!  20 run-frames
     s" fiona" actor-named body-tri debug:debilitas-tri  3 run-frames
+    0 hewie-live-on !  0 live-hewie-cross
     ep q go-through  40 run-frames
     eq -1 -90e door-swing  2 run-frames ;
 : setup-pair ( -- )
@@ -130,7 +133,9 @@ fvariable max-jump  fvariable prev-x  fvariable prev-z  variable prev-room
     {: p ep q eq :}
     1 #tests +!
     free-play
+    0 hewie-live-on !
     p ep q eq setup-pair-at
+    0 hewie-live-on !  0 live-hewie-cross
     p live-ctx-enter if  ep -1 -90e door-swing  ep -1 door-set-opened drop  live-ctx-leave  then
     eq 5e place-her 0= if  s" S5: no floor for Fiona" t-fail  exit  then
     p ep 5e put-him 0= if  s" S5: no floor for him" t-fail  exit  then
@@ -187,6 +192,7 @@ castle-1f-15 0 castle-1f-17 1 s5-detect
 : s5-four ( -- )
     1 #tests +!
     castle-1f-15 2 castle-1f-16 0 s5-detect
+    0 hewie-live-on !  0 live-hewie-cross
     4 0 do
         room-id castle-1f-16 = if  0 castle-1f-15 go-through  else  2 castle-1f-16 go-through  then
     loop
