@@ -3645,8 +3645,9 @@ int roomseamless_seam_floor(void) {
 
 void roomseamless_live_trace_state(int owner, int read_room, int read_tri, Vec3 read, float ai_dist,
                                    int mode, int goal_room, Vec3 target, int anim,
-                                   unsigned long long step, int step_t, int step_kind, int want,
-                                   int path, int exit) {
+                                   unsigned long long step, int step_t, int step_kind, int chasing,
+                                   int chase_act, int attack, int combo, int want, int path,
+                                   int exit) {
     HBody *pb = hactor_body(gCamDir.player);
     HBody *me = hactor_self() >= 0 ? hactor_body(hactor_self()) : NULL;
     float dist = 0.0f;
@@ -3660,13 +3661,14 @@ void roomseamless_live_trace_state(int owner, int read_room, int read_tri, Vec3 
          "read_tri=%d read=(%.2f %.2f %.2f) real_room=ST_%03X real=(%.2f %.2f %.2f) "
          "dist=%.2f ai_dist=%.2f mode=%d goal_room=ST_%03X target=(%.2f %.2f %.2f) "
          "played=ST_%03X ctx=%d pending=%d body_tri=%d anim=%d step=%llu step_t=%d step_kind=%d "
-         "want=%d path=%d exit=%d\n",
+         "chasing=%d chase_act=%d attack=%d combo=%d want=%d path=%d exit=%d\n",
          (long)gEngine.ticks, hactor_self(), hactor_name(hactor_self()), owner, read_room,
          read_tri, read.x, read.y, read.z, pb != NULL && pb->has ? pb->room : -1,
          pb != NULL && pb->has ? pb->pos[0] : 0.0f, pb != NULL && pb->has ? pb->pos[1] : 0.0f,
          pb != NULL && pb->has ? pb->pos[2] : 0.0f, dist, ai_dist, mode, goal_room, target.x,
          target.y, target.z, roomseamless_live_ctx_played(), sCtxDepth, sPending,
-         me != NULL && me->has ? me->tri : -1, anim, step, step_t, step_kind, want, path, exit);
+         me != NULL && me->has ? me->tri : -1, anim, step, step_t, step_kind, chasing, chase_act,
+         attack, combo, want, path, exit);
 }
 
 int roomseamless_live_leg_tri(void) {
@@ -3781,6 +3783,27 @@ void roomseamless_live_trace_cross(const char *event, int goal_room, Vec3 goal, 
 /* A body read inside a live room: its owner position converted into the context room. The real
  * body is never written. Fiona in the played room and a body in the context room are the common
  * cases; a body in another live room is converted through the active seam when there is one. */
+static int live_in_void(Vec3 p) {
+    int k;
+
+    for (k = 0; k < sActN; k++) {
+        Vec3 c, n, tangent;
+        float half, depth, lateral;
+
+        if (!roomseamless_live_door_line(sAct[k].other_exit, &c, &n, &half)) {
+            continue;
+        }
+        tangent = vec3_norm(turn_vec(&sAct[k].t_ab, sAct[k].line.tangent));
+        depth = fabsf(vec3_dot(vec3_sub(p, c), n));
+        lateral = fabsf(vec3_dot(vec3_sub(p, c), tangent));
+        if (depth <= 12.0f && lateral <= half + 4.0f &&
+            p.y >= c.y - SEAMLESS_LEVEL && p.y <= c.y + sAct[k].line.height + SEAMLESS_LEVEL) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 int roomseamless_live_body_proxy(int id, HBody *out) {
     HBody *b = hactor_body(id);
     Mat4 t;
@@ -3826,9 +3849,10 @@ converted:
     /* the triangle belongs to the body's own room: a read in the owner room needs the owner
      * room's triangle under the converted point, never the old room's index */
     out->tri = navmesh_find(&sCtxRoom->nav, p, 8.0f, &h);
-    if (out->tri < 0) {
-        /* the doorway's black-box/void has no floor on the owner side: use the nearest owner
-         * floor as the read-only place, so the chase does not lose her at the threshold */
+    if (out->tri < 0 && live_in_void(p)) {
+        /* Only the doorway's black-box/void has no floor on the owner side. Clamp that
+         * current converted point (never a remembered one) to the nearest owner floor;
+         * a point still out in the other room keeps its moving read and a -1 tri. */
         Vec3 c = navmesh_nearest(&sCtxRoom->nav, p);
 
         out->tri = navmesh_find(&sCtxRoom->nav, c, 8.0f, &h);

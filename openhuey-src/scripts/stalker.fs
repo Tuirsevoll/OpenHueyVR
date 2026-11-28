@@ -223,7 +223,14 @@ $1300 constant gesture-anims
     \ S4: after a crossing an after-her mode can be left with a cleared target.
     \ Run the pending repath here, after `modes` has had its say, so nothing
     \ replaces the chase step before it plans her live read.
-    repath-her @ 0<> if  0 repath-her !  chase-start  then
+    repath-her @ 0<> if
+        0 repath-her !
+        chasing?  step @ ['] chase-step =  or if  resume-chase  else  chase-start  then
+    then
+    \ S4: actor_cut can leave the walk motion at 0 after a crossing, while the
+    \ chase still wants its walk. Restore it until a real step/act asks otherwise.
+    my-mode @ after-her =  d-fiona f@ 15e f>  and  d-fiona f@ f0> and
+    anim @ 0= and if  mode-walk play-now  then
     step @ ?dup if  execute  then   \ (his search waits while he reels - struck, down: the original's behaviour is
     reeling @ 0= if  search  then  played? looking   \ only picked at a step's end; then Pursuer_Think's head)
     played? growls @ and if  growl  then

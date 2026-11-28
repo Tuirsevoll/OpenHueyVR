@@ -267,12 +267,17 @@ create cross-spot /vec allot
     live-trace-cross ;
 : cross-read-reset ( -- )   \ S4: no cached Fiona distance or old room path once the owner changes
     my-path path-clear  -1 goal-tri !  -1 making-for !  0e to-door f!
-    0e 0e 0e goal-at vec!  -1e d-fiona f!  0 sees-fiona !  0 step-t !  0 step-done ! ;
+    0e 0e 0e goal-at vec!  -1e d-fiona f!  0 sees-fiona ! ;
 create cross-read-at /vec allot
 : step-kind ( -- n )   \ (1 chase-step, 2 walking, 3 noop, 4 another step)
     step @ ['] chase-step = if  1 exit  then
     step @ ['] walking = if  2 exit  then
     step @ ['] noop = if  3 exit  then  4 ;
+: want-motion ( -- anim )   \ (the motion this mode/step wants now)
+    step-kind 3 = if  anim @ exit  then   \ (a held/noop step keeps what it carries)
+    my-mode @ after-her = if
+        d-fiona f@ 15e f> d-fiona f@ f0> and if  mode-walk  else  still-anim  then
+    else  mode-walk  then ;
 : cross-state-trace ( -- )   \ S4: owner, the Fiona the AI reads, its distance, mode, target and walk
     my-room
     fiona body-room
@@ -283,7 +288,11 @@ create cross-read-at /vec allot
     step @
     step-t @
     step-kind
-    mode-walk
+    chasing?
+    chase-act @
+    in-attack @
+    combo @
+    want-motion
     my-path path-left?
     live-door-exit
     fiona body-at vec@ cross-read-at vec!
@@ -293,9 +302,14 @@ create cross-read-at /vec allot
     live-cross-state ;
 : cross-done ( -- )
     my-mode @ after-her =  sees-fiona @  or  lead @ pull-fiona =  or {: chase :}
+    \ Capture the motion the cross must restore before actor_cut / the room reset.
+    cross-prev-want @ dup 0> if
+        resume-want !
+    else
+        drop
+        my-mode @ after-her = if  mode-walk  else  anim @  then  resume-want !
+    then
     cross-read-reset
-    chase if  after-her mode!  then
-    aim-at-her
     s" cross-done" cross-say
     0 crossing !
     door-passed
@@ -306,6 +320,17 @@ create cross-read-at /vec allot
     1 door-i +!
     -1 making-for !  0 knock-t !  0 entering !  0 barging !  0 out-going !  0 wandering-out !
     0 cross-t !
+    cross-prev-mode @ after-her = if  after-her mode!  then
+    chase if
+        cross-prev-step @ step !  cross-prev-step-t @ step-t !  cross-prev-step-done @ step-done !
+        cross-prev-act @ chase-act !  cross-prev-act-xt @ act-xt !
+        cross-prev-hold-off @ hold-off !  cross-prev-took @ took !
+        after-her mode!
+        aim-at-her
+        resume-want @ play-now
+        -1 repath-her !
+        exit
+    then
     my-room played-room = if
         my-mode @ after-her = if  after-t  then
         come-into-play exit
@@ -375,6 +400,12 @@ create cross-read-at /vec allot
     mode-walk play  ['] cross-walking step! ;
 : cross-start ( e room' exit' -- )
     cross-exit-to !  cross-room !  cross-exit !
+    step @ cross-prev-step !  step-t @ cross-prev-step-t !  step-done @ cross-prev-step-done !
+    chase-act @ cross-prev-act !  act-xt @ cross-prev-act-xt !  my-mode @ cross-prev-mode !
+    hold-off @ cross-prev-hold-off !  took @ cross-prev-took !
+    my-mode @ after-her = if
+        in-attack @  combo @ 0< 0=  or if  anim @  else  mode-walk  then
+    else  anim @  then  cross-prev-want !
     cross-room @ goal-room !
     -1 crossing !  0 cross-t !  0 seam-came !  0 seam-floor-t !  0 cross-trace-t !
     room-epoch cross-epoch !

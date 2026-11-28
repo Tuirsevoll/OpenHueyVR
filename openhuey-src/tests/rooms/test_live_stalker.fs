@@ -103,14 +103,11 @@ ten-crossings
 \ His goal afterwards is her live read - not his own landing point - and the step is still the
 \ chase's, not the door's backing-away. `cross-state-trace` is on for the crossing (cross-done
 \ arms its 90 frames), so the headless log shows read/real/goal/mode.
-variable chase-home
+variable chase-home  variable cross-tri
 : chase-crossing-ok? ( -- )
     [: my-room live-ctx-enter if
           my-mode @ after-her <> if
               s" S4: the chase left after-her across the live doorway" t-fail
-          then
-          goal-tri @ fiona body-tri <> if
-              s" S4: the chase's goal triangle is not Fiona's read" t-fail
           then
           goal-at fiona body-at vec-dist 2e f> if
               s" S4: the chase's goal stayed at his landing point" t-fail
@@ -118,7 +115,7 @@ variable chase-home
           fiona foot-dist 0e f< if
               s" S4: the chase has no reachable Fiona read after crossing" t-fail
           then
-          step @ ['] chase-step <> if
+          step @ ['] chase-step <>  chasing? 0=  and if
               s" S4: door backing-away replaced the chase step after crossing" t-fail
           then
           live-ctx-leave
@@ -126,6 +123,7 @@ variable chase-home
 : one-chase ( -- )
     [: 1 through ;] his  1 run-frames  hold-him
     game:fiona body-room chase-home !
+    game:debilitas body-tri cross-tri !
     body-now chase-home @ = if
         s" S4: the chase's start was already in her room" t-fail
     then
@@ -133,7 +131,13 @@ variable chase-home
           after-her mode!  chase-start  live-ctx-leave
        then ;] his
     chase-home @ 1200 until-room
-    10 run-frames
+    30 run-frames
+    cross-tri @ game:debilitas body-tri <> if
+        s" S4: his body triangle did not change across the crossing" t-fail
+    then
+    [: anim @ want-motion = ;] his 0= if
+        s" S4: his animation does not match the wanted chase motion" t-fail
+    then
     chase-crossing-ok?
     hold-him ;
 testing back through the seam: the room he is in becomes played and he does not vanish

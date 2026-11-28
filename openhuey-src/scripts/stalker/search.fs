@@ -158,6 +158,9 @@ defer leave-at-random ( -- )   ' noop is leave-at-random   \ (out by an exit at 
 defer out-cancelled ( -- )   ' noop is out-cancelled      \ (his way out given up: stalker/doorway.fs)
 defer cross-here ( -- crossed? )   ' false is cross-here   \ (S4: at a live doorway to her room: stalker/travel.fs)
 : aim-at-her ( -- )  fiona body-tri goal-tri !  fiona body-at vec@ goal-at vec! ;
+: resume-chase ( -- )   \ S4: keep the chase step/attack state; just re-aim and restore its motion
+    aim-at-her  resume-want @ dup 0>= if  play-now  else  drop  then ;
+
 : toward-her ( -- )
     -1 step-t +!  step-t @ 0> if  exit  then  30 step-t !
     \ In an owner context that is not the real played room, `room-id` is the

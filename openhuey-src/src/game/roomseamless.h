@@ -235,8 +235,9 @@ void roomseamless_live_trace_cross(const char *event, int goal_room, Vec3 goal, 
 /* the live AI trace: owner, Fiona's read, distances, mode, target, and the walk step */
 void roomseamless_live_trace_state(int owner, int read_room, int read_tri, Vec3 read, float ai_dist,
                                    int mode, int goal_room, Vec3 target, int anim,
-                                   unsigned long long step, int step_t, int step_kind, int want,
-                                   int path, int exit);
+                                   unsigned long long step, int step_t, int step_kind, int chasing,
+                                   int chase_act, int attack, int combo, int want, int path,
+                                   int exit);
 /* Forth body reads: convert a body into the active live room; never write the real body */
 int roomseamless_live_body_proxy(int id, HBody *out);
 void roomseamless_live_probe(int id);

@@ -54,6 +54,7 @@ state: stalker-state
   \ what it is doing (the original's state function and its counters)
   /path field my-path
   cell field anim               \ +0x1788: the animation he plays (-1 none)
+  cell field resume-want        \ S4: the motion to re-apply after a body crossing (-1 none)
   cell field step  holds: ( -- )   \ his step (an xt, run each frame: the original's Actor_SetState)
   cell field step-t             \ +0x1624: a count the step keeps
   cell field step-done          \ +0x16EE: the step is over
@@ -225,6 +226,10 @@ state: stalker-state
   \ owner room, the target room and its exit, and the frames left before the step is given up
   cell field crossing  cell field cross-exit  cell field cross-room  cell field cross-exit-to
   /vec field cross-at  /vec field cross-n  cell field cross-t
+  \ S4: the chase/step state a crossing must put back, captured before cross-step replaces it
+  cell field cross-prev-step  cell field cross-prev-step-t  cell field cross-prev-step-done
+  cell field cross-prev-act  cell field cross-prev-act-xt  cell field cross-prev-mode
+  cell field cross-prev-hold-off  cell field cross-prev-took  cell field cross-prev-want
   cell field cross-epoch         \ the played-room epoch the crossing's line belongs to
   cell field seam-came           \ S4: the current room was reached through a live seam on foot
   cell field seam-floor-t        \ S4: frames left to keep the converted triangle as the floor
