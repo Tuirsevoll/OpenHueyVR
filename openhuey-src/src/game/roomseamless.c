@@ -507,10 +507,14 @@ static void actor_cut(Actor *a) {
          * next): no easing across that. The next fit starts at the new floor and the legs are not
          * posed from the old room's floor in between. */
         humanlegs_feet_up(&a->hlegs);
+        a->hlegs.nav = NULL;
+        a->hlegs.tri = -1;
+        a->hlegs.asked = 0;
         a->hlegs.height = a->pos.y;
         a->hlegs.last = a->pos.y;
         a->hlegs.fitted = 0;
         a->hlegs.plant = -1;
+        a->hlegs.keep = 1.0f;
     }
     if (a->legs.on) {
         doglegs_replace(&a->legs);
@@ -3815,6 +3819,16 @@ int roomseamless_live_door_target(int tri, Vec3 *v) {
 
 int roomseamless_live_door_exit(void) {
     return sDoorTargetExit;
+}
+
+void roomseamless_live_attack_state(int tri, int here, int in_reach, int fiona_in_reach, int sees,
+                                    int same_floor, int hold_off, int stage, int plight,
+                                    float dist, float strike, float ground, float angle) {
+    slog("live-attack-state: frame=%ld tri=%d here=%d in_reach=%d fiona_in_reach=%d sees=%d "
+         "same_floor=%d hold_off=%d stage=%d plight=%d d=%.2f strike=%.2f ground=%.2f "
+         "angle=%.3f\n",
+         (long)gEngine.ticks, tri, here, in_reach, fiona_in_reach, sees, same_floor, hold_off,
+         stage, plight, dist, strike, ground, angle);
 }
 
 static int sStuckN;

@@ -262,7 +262,8 @@ static SDL_GLContext make_context(int major, int minor, int debug) {
  * asked (low: --gl33, $OPENHUEY_GL=3.3). The debug output (the driver checking every call: slower)
  * in a developer's build, or with $OPENHUEY_GL_DEBUG */
 int platform_open(const char *title, int w, int h, int hidden, int low) {
-    SDL_WindowFlags flags = SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | (hidden ? SDL_WINDOW_HIDDEN : 0);
+    SDL_WindowFlags flags = SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE |
+                            (hidden ? (SDL_WINDOW_HIDDEN | SDL_WINDOW_NOT_FOCUSABLE | SDL_WINDOW_UTILITY) : 0);
     const char *want = SDL_getenv("OPENHUEY_GL");
 #ifdef HGA_RELEASE
     int debug = SDL_getenv("OPENHUEY_GL_DEBUG") != NULL;
@@ -284,6 +285,10 @@ int platform_open(const char *title, int w, int h, int hidden, int low) {
     if (sWindow == NULL) {
         fprintf(stderr, "platform: SDL_CreateWindow: %s\n", SDL_GetError());
         return 0;
+    }
+    if (hidden) {
+        SDL_SetWindowFocusable(sWindow, false);
+        SDL_HideWindow(sWindow);
     }
     sContext = low ? NULL : make_context(4, 6, debug);
     if (sContext == NULL) {

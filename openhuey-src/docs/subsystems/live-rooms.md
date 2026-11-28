@@ -362,6 +362,8 @@ L4 may refine this list when the place instance can record deferred beats.
   seam doorway, `stuck-check` logs `live-stuck` with his position, triangle and doorway, then
   starts the normal doorway crossing instead of standing. `live-stuck-count`/`live-stuck-reset`
   expose the count for headless checks.
+  **Legs**: every owner conversion/teleport-sized move calls `actor_cut`, which now resets the
+  full leg-fit state (nav, tri, asked, fitted, plant, height/last, keep) as well as the easing.
   `live-cross-state` logs, for 90 frames after each crossing, the owner, the Fiona place the AI
   read (room, triangle, local), her real place, both distances, the AI mode, the path target,
   `anim`, `step`, `step_t`, `step_kind`, the wanted motion, chase/attack/combo state, path state
@@ -381,7 +383,9 @@ L4 may refine this list when the place instance can record deferred beats.
   five times headless with `live-cross-state`); its trace records the step, wanted walk and path
   so a held or standing step is visible. The headless chase also checks that the body triangle
   changes across the crossing, that 30 frames later `anim` equals the wanted motion, and that
-  no `live-stuck` event is counted. A player handover (`seamless-go`) during his crossing ends
+  no `live-stuck` event is counted. Headless `--test` windows are created hidden, non-focusable
+  and as utility windows, with `SDL_SetWindowFocusable(false)`; no foreground/focus API is used.
+  A player handover (`seamless-go`) during his crossing ends
   with both in ST_012 and him still drawn. The played room changes only at the crossing point;
   every crossing trace shows `fade=0.00`. The room, seam and layout checks are green on the same
   build. **Sean's checkpoint**: let Debilitas wander through a door between two rooms you can see

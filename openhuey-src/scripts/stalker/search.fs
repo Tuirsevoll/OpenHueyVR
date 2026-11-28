@@ -186,6 +186,8 @@ defer cross-here ( -- crossed? )   ' false is cross-here   \ (S4: at a live door
     my-path path-left? if  walk-stride drop  else  fiona body-at turn-rate turn-to fdrop  then
     toward-her ;
 : chase-start ( -- )  after-her-act action-look!  no-search search-phase !  ['] chase-step step!  toward-her ;
+defer cross-chase-resume ( -- )   ' noop is cross-chase-resume   \ (S4: put the chase's decision step back)
+defer attack-trace ( -- )   ' noop is attack-trace        \ (S4: the chase's close-range checks)
 defer chase-begin ( -- )   ' chase-start is chase-begin   \ (seeing her: stalker.chase)
 defer chasing? ( -- flag )   ' false is chasing?
 defer lost-her ( -- )   ' chase-start is lost-her

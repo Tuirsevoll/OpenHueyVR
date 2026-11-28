@@ -232,6 +232,10 @@ int roomseamless_live_door_exit(void);
  * doorway fade it is drawn with, its alpha and its own doorway-fade flag. */
 void roomseamless_live_trace_cross(const char *event, int goal_room, Vec3 goal, float fade,
                                    float alpha, int fade_flag);
+/* S4: the close-range attack inputs, beside a chase that never crossed a door */
+void roomseamless_live_attack_state(int tri, int here, int in_reach, int fiona_in_reach, int sees,
+                                    int same_floor, int hold_off, int stage, int plight,
+                                    float dist, float strike, float ground, float angle);
 /* S4: a stall at a seam doorway, with where he is, his triangle and the doorway */
 void roomseamless_live_stuck(int tri, int exit, Vec3 pos);
 int roomseamless_live_stuck_count(void);

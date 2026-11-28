@@ -225,7 +225,7 @@ defer look-about-her ( -- )   ' noop is look-about-her   \ (his look round: stal
     hold-off @ if  false exit  then
     d-her fdup strike-range f< 0=  fdup f0< or if  fdrop false exit  then
     fdup ground-gained f<  10e f< or 0= if  false exit  then
-    fiona body-at heading-to yaw f- angle-wrap fabs 20e deg>rad f<  same-floor? and ;
+    fiona body-at heading-to yaw f- angle-wrap fabs 20e deg>rad f<  same-floor? live-ctx? or  and ;
 : attack! ( -- )
     her-plight @   \ (out of reach - thrown, down, aside - too: his table for being by her, taunts and a way round)
     dup free-plight calming-plight 1+ within 0= if  drop free-plight  then  choose ;
@@ -333,6 +333,16 @@ defer gave-up? ( -- flag )   ' false is gave-up?
     then
     toward-her ;   \ S4: a chase begun after a crossing must plan her live read at once
 ' chase-now is chase-begin
+: resume-chase-step ( -- )  ['] chase-run step! ;
+' resume-chase-step is cross-chase-resume
+: attack-angle ( -- ) ( F: -- a )  fiona body-at heading-to yaw f- angle-wrap fabs ;
+: attack-state-trace ( -- )
+    self body-tri
+    fiona here?  in-reach?  fiona-in-reach?  sees-fiona @  same-floor?
+    hold-off @  her-stage @  her-plight @
+    d-fiona f@  strike-range  ground-gained  attack-angle
+    live-attack-state ;
+' attack-state-trace is attack-trace
 :noname ( -- flag )  step @ ['] chase-run = ; is chasing?
 :noname ( -- )   \ (lost sight of her - not in the middle of a combo)
     chase-act @ combo-act = combo @ 0< 0= and if  exit  then  chase-start ; is lost-her

@@ -295,6 +295,7 @@ fvariable nc-x fvariable nc-y fvariable nc-z  fvariable nn-x fvariable nn-z
         d-fiona f@ 15e f> d-fiona f@ f0> and if  mode-walk  else  still-anim  then
     else  mode-walk  then ;
 : cross-state-trace ( -- )   \ S4: owner, the Fiona the AI reads, its distance, mode, target and walk
+    attack-trace
     my-room
     fiona body-room
     fiona body-tri
@@ -342,6 +343,7 @@ fvariable nc-x fvariable nc-y fvariable nc-z  fvariable nn-x fvariable nn-z
         cross-prev-act @ chase-act !  cross-prev-act-xt @ act-xt !
         cross-prev-hold-off @ hold-off !  cross-prev-took @ took !
         after-her mode!
+        cross-chase-resume
         aim-at-her
         resume-want @ play-now
         -1 repath-her !
