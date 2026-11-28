@@ -150,6 +150,13 @@ int roomseamless_live_skip(int model);
  * with T(owner -> played) (I2). What the room has is said once a room in the console - a room
  * never entered has no figure at all (its own room script spawns them, and none is run here). */
 int roomseamless_figures(int room, int *models, int max);
+
+/* S1: a figure's room stopped being the played room but is still drawn beside it. cast.fs's own
+ * hide on leaving (`pose`: visible while its body's room is the played one) is skipped for exactly
+ * that case - the figure keeps the visibility, pose and place it had on the last frame she was in
+ * its room - and this says so, once a leave (the script calls it at the edge). When the room really
+ * drops out (no longer a neighbour) the hide happens as it always did. */
+void roomseamless_figure_kept(int model);
 /* L0 diagnostics: a named base-game path (gone-from-view, place-at-exit, fiona-left, ...) */
 void roomseamless_live_note(const char *what);
 /* L2: the loaded live rooms' nav/placed/doors/loot counts */

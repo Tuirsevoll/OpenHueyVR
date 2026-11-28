@@ -53,6 +53,7 @@ state: cast-state
   cell field who               \ the character's script id (-1: none)
   cell field model             \ its model (-1: none)
   cell field shown             \ the story's show / hide
+  cell field kept              \ S1: its room stopped being played but is still drawn - the hide said once
   cell field in-scene          \ a cutscene has it (its director moves the model)
   cell field anim
   cell field act  holds: ( -- )   \ what it does each frame (an xt)
@@ -347,15 +348,29 @@ create who-at /vec allot
     who @ crow? 0= if  exit  then
     crow-9000s? {: on :}
     model @ 5 on actor-part-show  model @ 3 on 0= actor-part-show  model @ 4 on 0= actor-part-show ;
+\ S1: its body's room is the one played, or a room drawn beside it - the room it was left in stays
+\ drawn through its doorway, a live neighbour. The hide below (`pose`) is skipped for exactly that
+\ second case: the figure keeps the visibility, pose and place it had on the last frame she was in
+\ its room. When the room really drops out (no longer a neighbour) it is hidden as it always was.
+: drawn-here? ( -- flag )
+    self body-room room-id = if  true exit  then
+    self body-room room-neighbour? 0<> ;
+: kept-said ( -- )   \ (the skip said once a leave: kept 0 - not skipping now)
+    drawn-here?  self body-room room-id <>  and  shown @  and  if
+        kept @ 0= if  1 kept !  model @ figure-kept  then
+    else
+        0 kept !
+    then ;
 \ its model where its body is, seen in the room being played
 : pose ( -- )
     model @ 0< if  exit  then
     crow-parts
     in-scene @ if  exit  then   \ (a cutscene's: shown by its shots, body or none - the golem has none)
     self body? 0= if  0 him act.visible l!  exit  then
+    kept-said
     my-at v.x sf@ him act.x sf!  my-at v.y sf@ him act.y sf!  my-at v.z sf@ him act.z sf!
     yaw him act.yaw sf!
-    self body-room room-id =  shown @ and  0<> 1 and  him act.visible l!  1 him act.character l! ;   \ (not drawn while the world is frozen)
+    drawn-here?  shown @ and  0<> 1 and  him act.visible l!  1 him act.character l! ;   \ (not drawn while the world is frozen)
 \ its feet on the floor (Pursuer_ModelUpdate: the model's +0x40 by its stance's points - its kinds
 \ set none, 0 0: at its own height - and +0x4C): in the room played, on its triangle, planted but
 \ while a script walks it through blocked floor; a scene's (its director's motion) not

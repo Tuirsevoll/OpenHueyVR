@@ -382,6 +382,23 @@ int roomseamless_figures(int room, int *models, int max) {
     return n < max ? n : max;
 }
 
+/* One line a leave, from cast.fs's edge (see roomseamless.h): the hide that was skipped, by name
+ * and by room, so a figure still drawn next door can be told from one the scripts unloaded. */
+void roomseamless_figure_kept(int model) {
+    const Actor *a = (model >= 0 && model < MAX_ACTORS) ? &gEngine.actors[model] : NULL;
+    int room = roomseamless_actor_owner_room(model);
+
+    if (room >= 0) {
+        slog("neighbour: %s: cast.fs's hide on leaving skipped - ST_%03X is not the played room but "
+             "is still drawn beside it (visibility, pose and place kept)\n",
+             a != NULL && a->name[0] != 0 ? a->name : "a figure", room);
+    } else {
+        slog("neighbour: %s: cast.fs's hide on leaving skipped - its room is still drawn beside the "
+             "played one (visibility, pose and place kept)\n",
+             a != NULL && a->name[0] != 0 ? a->name : "a figure");
+    }
+}
+
 /* The interpolation/caches that hold a place in the room: after an owner change the model is at
  * the same place, but the transform that draws it changed, so all of them start afresh. Motion,
  * frame and the animation hold are deliberately untouched. */

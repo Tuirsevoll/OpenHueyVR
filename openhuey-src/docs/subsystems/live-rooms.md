@@ -108,6 +108,19 @@ L4 may refine this list when the place instance can record deferred beats.
   What a neighbour has is said once a room in the console - `neighbour: ST_012 draws 1 figure(s)`
   or `neighbour: ST_012 draws no figures: no actor has it as its owner - its room script has not
   run` (and `has N figure(s) - its own room left them hidden` when the room's own script hid them).
+  **What hid a figure on leaving** (found in the tree, not guessed): a cast figure's own tick calls
+  `pose` (`scripts/cast.fs`), whose last line is `visible = (its body's room == the played room) &&
+  shown` - the one write that makes a figure vanish the moment the played room changes. Nothing
+  else hides a *figure* on leaving: the kitchen's place script does not unload her (`figure-out` is
+  a story moment's, not a leave's), and `anim` is not reset for figures (the `-1 anim !` is
+  `stalker/travel.fs`'s `gone-from-view` for the *stalker*, which also moves his body and clears his
+  path; Hewie's hide is `hewie/offscreen.fs`). **The skip**: `drawn-here?` - its body's room is the
+  played one, or `room-neighbour?` - replaces that first test, so a room that stops being played
+  but is still drawn beside it keeps its figure shown, at the pose and place it had; `kept-said`
+  logs it once a leave (`neighbour: daniella: cast.fs's hide on leaving skipped - ST_012 ...`).
+  When the room really drops out, `room-neighbour?` is false and the same line hides it as it
+  always did (and the story frees it as before). Nothing else in the figure's tick changes: `look`
+  is off for a stove figure, `fit-legs` already exits when its room is not the played one.
   That last line is S1's question answered: the neighbours are loaded with their objects but
   no room script runs for them, and the figures (Daniella at the stove and the like) are spawned
   and placed by their own room's script. In the kitchen's case the script *casts* her on entry
