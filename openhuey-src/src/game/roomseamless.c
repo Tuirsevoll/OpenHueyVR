@@ -157,6 +157,8 @@ static Vec3 turn_vec(const Mat4 *m, Vec3 v);
 static int gateway_open(const Room *r, int exit);
 static float door_swing(const Room *r, int exit);
 static int live_follow_start(int actor, const ActiveSeam *s, Room *nb);
+static int base_of(int room);   /* (S1's adjacency test, defined with the pairs) */
+static void pairs_load(void);
 
 /* navmesh_find writes its height unconditionally: a lookup with no height wanted */
 static int nav_tri(const NavMesh *n, Vec3 p, float climb) {
@@ -384,19 +386,67 @@ int roomseamless_figures(int room, int *models, int max) {
 
 /* One line a leave, from cast.fs's edge (see roomseamless.h): the hide that was skipped, by name
  * and by room, so a figure still drawn next door can be told from one the scripts unloaded. */
+/* the body's room, read afresh: roomseamless_actor_owner_room's map is made once a tick, and a
+ * placement in this tick would not be in it yet */
+static int body_room_fresh(int model) {
+    int id;
+
+    for (id = 0; id < HACTOR_MAX; id++) {
+        if (roomseamless_actor_model(id) == model) {
+            HBody *b = hactor_body(id);
+
+            return b != NULL && b->has ? b->room : -1;
+        }
+    }
+    return -1;
+}
+
 void roomseamless_figure_kept(int model) {
     const Actor *a = (model >= 0 && model < MAX_ACTORS) ? &gEngine.actors[model] : NULL;
-    int room = roomseamless_actor_owner_room(model);
+    int room = body_room_fresh(model);
 
     if (room >= 0) {
         slog("neighbour: %s: cast.fs's hide on leaving skipped - ST_%03X is not the played room but "
-             "is still drawn beside it (visibility, pose and place kept)\n",
+             "is still one of its seam neighbours (visibility, pose and place kept)\n",
              a != NULL && a->name[0] != 0 ? a->name : "a figure", room);
     } else {
-        slog("neighbour: %s: cast.fs's hide on leaving skipped - its room is still drawn beside the "
-             "played one (visibility, pose and place kept)\n",
+        slog("neighbour: %s: cast.fs's hide on leaving skipped - its room is still a seam neighbour "
+             "of the played one (visibility, pose and place kept)\n",
              a != NULL && a->name[0] != 0 ? a->name : "a figure");
     }
+}
+
+void roomseamless_figure_placed(int model) {
+    const Actor *a = (model >= 0 && model < MAX_ACTORS) ? &gEngine.actors[model] : NULL;
+    int room = body_room_fresh(model);
+
+    if (room >= 0) {
+        slog("neighbour: %s: placed in ST_%03X - its body is that room's, room-local (kept while "
+             "that room stops being played but stays a seam neighbour)\n",
+             a != NULL && a->name[0] != 0 ? a->name : "a figure", room);
+    }
+}
+
+int roomseamless_room_adjacent(int room) {
+    int i, played, base;
+
+    if (!seam_on() || room < 0 || gEngine.room.id < 0) {
+        return 0;   /* (Original mode, --flat, the title: the room's own rule, as it was) */
+    }
+    played = base_of(gEngine.room.id);
+    base = base_of(room);
+    if (base == played) {
+        return 1;
+    }
+    pairs_load();
+    for (i = 0; i < sPairN; i++) {
+        const SeamlessPair *p = &sPair[i];
+
+        if ((p->a == played && p->b == base) || (p->b == played && p->a == base)) {
+            return 1;
+        }
+    }
+    return 0;
 }
 
 /* The interpolation/caches that hold a place in the room: after an owner change the model is at

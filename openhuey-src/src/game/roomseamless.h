@@ -151,12 +151,25 @@ int roomseamless_live_skip(int model);
  * never entered has no figure at all (its own room script spawns them, and none is run here). */
 int roomseamless_figures(int room, int *models, int max);
 
+/* S1: `room` is a seamless neighbour of the played room by the *layout* - the other side of one of
+ * its doorway pairs - whether or not it is in the drawn set just now. A crossing can leave the room
+ * just left out of that set for a tick or two (the normal-load fallback, the one-at-a-time
+ * neighbour gap), and a figure kept for it must not be hidden by its own room's leave rule in that
+ * window. Not adjacent: the room really dropped out, and the hide happens as it always did. 0 when
+ * the seamless layer is off (Original mode, --flat, the title). */
+int roomseamless_room_adjacent(int room);
+
 /* S1: a figure's room stopped being the played room but is still drawn beside it. cast.fs's own
  * hide on leaving (`pose`: visible while its body's room is the played one) is skipped for exactly
  * that case - the figure keeps the visibility, pose and place it had on the last frame she was in
  * its room - and this says so, once a leave (the script calls it at the edge). When the room really
- * drops out (no longer a neighbour) the hide happens as it always did. */
+ * drops out (no longer adjacent) the hide happens as it always did. */
 void roomseamless_figure_kept(int model);
+
+/* S1: a figure was placed with a body in a room being played: its body is that room's (its position
+ * room-local), so the neighbour draw and its own room's leave rule both find it. Said when the
+ * placement gives it a new owner - the line the S1 checkpoint asks for on entry. */
+void roomseamless_figure_placed(int model);
 /* L0 diagnostics: a named base-game path (gone-from-view, place-at-exit, fiona-left, ...) */
 void roomseamless_live_note(const char *what);
 /* L2: the loaded live rooms' nav/placed/doors/loot counts */

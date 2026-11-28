@@ -25,7 +25,7 @@ must not be swapped. `played-only` = no live-room copy is needed.
 |---|---|---|---|
 | `Room` (`id`, `pac`, `mesh`, `gpu`, `textures`, `nav`, `groups`, `doors`, `placed`, `lights`, `vases`, `moving*`) | `gEngine.room`, `room.h` | swapped | The whole struct is already copied by `roomseamless_swap_in`; a context pointer may replace the copy for speed. |
 | room look (`gRoomLook`, `sLookRaw[4]`, `sLookN[4]`) | `room.c` | swapped | `room_look_parse` already decodes a neighbour's look; `sLookRaw/sLookN` are still one global. |
-| neighbour rooms, frozen `Room` copies, saved placed/doors/groups/vases | `roomseamless.c` `sNb[]`, `sNbLook[]`, `sNbState[]` | swapped/live | N1Ã¢â‚¬â€œN3 object snapshots stay; the live layer must not re-use the Prompt 3 actor/follower fields. |
+| neighbour rooms, frozen `Room` copies, saved placed/doors/groups/vases | `roomseamless.c` `sNb[]`, `sNbLook[]`, `sNbState[]` | swapped/live | N1ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“N3 object snapshots stay; the live layer must not re-use the Prompt 3 actor/follower fields. |
 | active seam set and layout placement | `roomseamless.c` `sAct[]`, `sActN`, `sActRoom`, `sPair*` | played-only | Fiona's handover and the portal draw use these; live rooms read the same adjacency. |
 | loot: `sProp[]`, `sCat[]`, `sSpark[]`, `sQn`, `sArmed`, `sSettle`, parsed names/kinds/icons | `loot.c` | swapped | The parsed catalog (`sNames/sCat`) is global; the live props/sparkles and armed/settle state are per-room. |
 | vases: `sVase[]`, `sVaseN`, `sVaseScale`, `sVaseKnown[]` | `room.c` | swapped | Vase growth is room-local; `sVaseKnown` is a session cache. |
@@ -91,7 +91,7 @@ L4 may refine this list when the place instance can record deferred beats.
 - **L3**: `live_ctx_enter`/`live_ctx_leave` swaps `gEngine.room` with a live room and writes its
   room-local changes back; `live-quiet?`, `played-room`, `live-room?`, `live-probe`; Forth body
   read words use a converted proxy while a context is active (writes still use the real body).
-  The probe on ST_011Ã¢â€ â€™ST_012 printed `room-id=ST_012`, Fiona `tri=397 pos=(56,0,-0.5)`, and exit
+  The probe on ST_011ÃƒÂ¢Ã¢â‚¬Â Ã¢â‚¬â„¢ST_012 printed `room-id=ST_012`, Fiona `tri=397 pos=(56,0,-0.5)`, and exit
   0's spot, then restored ST_011.
 - **S1 - the neighbours' figures, drawn static**: every drawn Actor whose owner room is a live
   neighbour is drawn inside that neighbour's portal pass with `T(owner -> played)` (the portal's
@@ -115,18 +115,28 @@ L4 may refine this list when the place instance can record deferred beats.
   a story moment's, not a leave's), and `anim` is not reset for figures (the `-1 anim !` is
   `stalker/travel.fs`'s `gone-from-view` for the *stalker*, which also moves his body and clears his
   path; Hewie's hide is `hewie/offscreen.fs`). **The skip**: `drawn-here?` - its body's room is the
-  played one, or `room-neighbour?` - replaces that first test, so a room that stops being played
-  but is still drawn beside it keeps its figure shown, at the pose and place it had; `kept-said`
-  logs it once a leave (`neighbour: daniella: cast.fs's hide on leaving skipped - ST_012 ...`).
-  When the room really drops out, `room-neighbour?` is false and the same line hides it as it
-  always did (and the story frees it as before). Nothing else in the figure's tick changes: `look`
-  is off for a stove figure, `fit-legs` already exits when its room is not the played one.
-  That last line is S1's question answered: the neighbours are loaded with their objects but
-  no room script runs for them, and the figures (Daniella at the stove and the like) are spawned
-  and placed by their own room's script. In the kitchen's case the script *casts* her on entry
-  (actor 22, `s" daniella" actor-named`) but her body/place comes from her own scene
-  (`figure-at`, the Hewie-in-the-wire moment): with no body she has no owner room and nothing is
-  drawn. Nothing is run for a neighbour to make one.
+  played one, or `seam-adjacent?` (`roomseamless_room_adjacent`: the other side of one of the
+  played room's doorway pairs by the layout, loaded beside it or not) - replaces that first test, so
+  a room that stops being played but is still a seam neighbour keeps its figure shown, at the pose
+  and place it had; `kept-said` logs it once a leave (`neighbour: daniella: cast.fs's hide on
+  leaving skipped - ST_012 ...`). Adjacency, not the drawn set, is the test on purpose: a crossing
+  can leave the room just left out of `sNb` for a tick or two (the normal-load fallback, the
+  one-at-a-time neighbour gap), and the figure must not be hidden in that window and then stay
+  hidden. When the room really drops out (not adjacent) `seam-adjacent?` is 0 and the same line
+  hides it as it always did (and the story frees it as before). Nothing else in the figure's tick
+  changes: `look` is off for a stove figure, `fit-legs` already exits when its room is not the
+  played one. `seam-adjacent?` is 0 while the seamless layer is off, so Original mode, `--flat` and
+  the title keep the room's own rule untouched.
+  **The owner room**: `body-place` takes the room (`( room tri -- )`) and a figure's `place`,
+  `to-exit` and `on-triangle` all pass `room-id`, so a figure placed while its room is played has
+  that room as its owner and its position room-local - what `drawn-here?` and
+  `roomseamless_figures` both read. `cast.fs` sets it explicitly (`body-room!`) after each
+  placement and says so when the owner changes (`figure-placed`: `neighbour: daniella: placed in
+  ST_012 - its body is that room's, room-local`). The `live: figure-at ... room=ST_FFFFFFFF` line is
+  about the *place* actor (the caller), not the figure, and is printed before the placement - FFFF
+  there is expected.
+  A room never entered still has no figures at all: its own script spawns and places them, and
+  nothing is run for a neighbour to make one.
 
 ## Still open
 

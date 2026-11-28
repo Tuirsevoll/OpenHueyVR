@@ -348,19 +348,26 @@ create who-at /vec allot
     who @ crow? 0= if  exit  then
     crow-9000s? {: on :}
     model @ 5 on actor-part-show  model @ 3 on 0= actor-part-show  model @ 4 on 0= actor-part-show ;
-\ S1: its body's room is the one played, or a room drawn beside it - the room it was left in stays
-\ drawn through its doorway, a live neighbour. The hide below (`pose`) is skipped for exactly that
-\ second case: the figure keeps the visibility, pose and place it had on the last frame she was in
-\ its room. When the room really drops out (no longer a neighbour) it is hidden as it always was.
+\ S1: its body's room is the one played, or a seam neighbour of it by the layout - the room it was
+\ left in stays that room while it is still drawn beside the played one (and for the tick or two a
+\ crossing may take to put it back in the drawn set). The hide below (`pose`) is skipped for exactly
+\ that second case: the figure keeps the visibility, pose and place it had on the last frame she was
+\ in its room. When the room really drops out (no longer a seam neighbour) it is hidden as it
+\ always was. Original mode and --flat: the room's own rule, untouched (`seam-adjacent?` is 0).
 : drawn-here? ( -- flag )
     self body-room room-id = if  true exit  then
-    self body-room room-neighbour? 0<> ;
+    self body-room seam-adjacent? 0<> ;
 : kept-said ( -- )   \ (the skip said once a leave: kept 0 - not skipping now)
     drawn-here?  self body-room room-id <>  and  shown @  and  if
         kept @ 0= if  1 kept !  model @ figure-kept  then
     else
         0 kept !
     then ;
+\ S1: the body is this room's, explicitly (room-local, as body-place set it); a placement that
+\ gives it a new owner is said once - the S1 checkpoint's line on entry
+: owner-this-room ( was -- )
+    room-id body-room!
+    self body-room <> if  model @ figure-placed  then ;
 \ its model where its body is, seen in the room being played
 : pose ( -- )
     model @ 0< if  exit  then
@@ -400,13 +407,19 @@ behaviour figure
       model @ 0< 0= self body? and if  mv-done @  ended?  model @ 0 0 1 motion-events  broadcast moving  then ;
   on scene ( on -- )  in-scene ! ;
   \ the story's
-  on on-triangle ( tri -- )  self body? if  room-id swap  self body-pos body-place  else  drop  then ;
+  on on-triangle ( tri -- )
+      self body? if  room-id swap  self body-pos body-place  room-id body-room!  else  drop  then ;
   on place ( x y z yaw -- )
       cell>f mv-yaw f!  cells>xyz mv-at vec!
-      room-id  mv-at pursuer-floor v-tri-placed  mv-at vec@ body-place  mv-yaw f@ body-turn  placed ;
+      self body? if  self body-room  else  -1  then                 ( was )
+      room-id  mv-at pursuer-floor v-tri-placed  mv-at vec@ body-place  mv-yaw f@ body-turn  placed
+      owner-this-room ;
   on to-exit ( exit -- )
-      0 exit-spot dup 0< if  drop fdrop fdrop fdrop exit  then      ( tri ) ( F: x y z )
-      room-id swap body-place  placed ;
+      {: ex | was :}
+      ex 0 exit-spot dup 0< if  drop fdrop fdrop fdrop exit  then    ( tri ) ( F: x y z )
+      self body? if  self body-room  else  -1  then  to was
+      room-id swap body-place  placed
+      was owner-this-room ;
   on show ( on -- )  shown! ;
   on scripted ( on -- )  0<> held ! ;
   on activate ( -- )   \ (the story's 0x15: Character_Activate - a script's hold and its way through blocked floor gone)
