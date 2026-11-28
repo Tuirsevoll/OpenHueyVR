@@ -1152,7 +1152,12 @@ static int seam_on(void) {
     if (env < 0) {
         env = getenv("HGA_SEAM_FLAT") != NULL;
     }
-    return env || (vr_active() && gVrOptions.room_loading);
+    /* The desktop VR test (main.c --vr-desktop, $HGA_VR_DESKTOP) is for the seamless work: it turns
+     * the layer on as a headset session with Room loading = Seamless does - and unconditionally, so
+     * the mode cannot come up with the layer off because the saved option says Original (that option
+     * is a headset choice, and a desktop session does not write it). --flat and a headset keep
+     * exactly what they had. */
+    return env || vr_desktop_active() || (vr_active() && gVrOptions.room_loading);
 }
 
 /* one line to the console (and the log) */

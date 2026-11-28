@@ -262,7 +262,7 @@ int vrd_open(void) {
     VRLOGP("vr: desktop test mode - no OpenXR. Eye %.2f m, world scale %.3f, %.0f deg across, "
            "one mono eye into the window\n",
            (double)sEyeH, (double)body_scale(), (double)(VRD_FOV_H * 180.0f / 3.14159265f));
-    fprintf(stderr, "vr: desktop test mode (no headset)\n");
+    fprintf(stderr, "vr: desktop test mode (no headset) - seamless room loading on for this session\n");
     return 1;
 }
 

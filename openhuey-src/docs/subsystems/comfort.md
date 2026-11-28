@@ -362,6 +362,11 @@ Windows) the desktop session is the only one.
   `saved_desktop_test` reads the row's own line first). The flag wins over the environment, the
   environment over the row; `--vr-desktop` wins over `--flat` and says so. `--flat` without it,
   and a headset launch, are exactly as they were.
+- **Seamless on**: a desktop session plays with the seamless room layer on, whatever the saved
+  Room loading option says - the mode exists to test it, and the option stays a headset choice (a
+  desktop session does not write it). `--flat`, a headset session and the title keep exactly what
+  they had: `seam_on` in roomseamless.c is `$HGA_SEAM_FLAT`, or the desktop session, or a headset
+  with Room loading = Seamless.
 - **The head**: the play space's origin at the neutral head, as a headset's. The mouse looks (yaw,
   and pitch clamped at 1.45 rad); `W A S D` (or the arrows) are the movement stick, Shift runs,
   Ctrl crouches - the head goes down by `vr.crouch-on` of the eye height, so `story/crouch.fs`
