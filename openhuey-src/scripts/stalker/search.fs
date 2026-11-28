@@ -156,38 +156,35 @@ defer out-of-reach ( -- went? )   ' false is out-of-reach   \ (no way to her on 
 defer at-a-ladder? ( -- flag )   ' false is at-a-ladder?   \ (his ladder action - stalker/ladder.fs)
 defer leave-at-random ( -- )   ' noop is leave-at-random   \ (out by an exit at random: stalker/doorway.fs)
 defer out-cancelled ( -- )   ' noop is out-cancelled      \ (his way out given up: stalker/doorway.fs)
-defer cross-here ( -- crossed? )   ' false is cross-here   \ (S4: at a live doorway to her room: stalker/travel.fs)
-: aim-at-her ( -- )  fiona body-tri goal-tri !  fiona body-at vec@ goal-at vec! ;
-: resume-chase ( -- )   \ S4: keep the chase step/attack state; just re-aim and restore its motion
-    aim-at-her  resume-want @ dup 0>= if  play-now  else  drop  then ;
-
+\ S4: she can be planned to: on his floor (a triangle), or through a live doorway of his room - the plan
+\ then ends at the opening (past its plane while it is open) and his own walk crosses it
+: her-plannable? ( -- flag )  fiona body-tri 0< 0=  fiona beyond-door?  or ;
 : toward-her ( -- )
-    -1 step-t +!  step-t @ 0> if  exit  then  30 step-t !
-    \ In an owner context that is not the real played room, `room-id` is the
-    \ neighbour: her proxy read is authoritative, and the base game's "round
-    \ her across my room" route must not take the step over and leave goal-at 0.
+    -1 step-t +!  step-t @ 0> plan-stale @ 0= and if  exit  then  30 step-t !  0 plan-stale !
+    \ In a neighbour's owner context her read is the converted one and authoritative: the base game's
+    \ "round her across my room" route (her across his own room) is for the room being played.
     live-ctx?  room-id played-room <>  and 0= if
         round-to-her if  exit  then
     then
-    aim-at-her
-    fiona body-tri fiona body-at plan 0> 0= if
+    her-plannable? 0= if  exit  then
+    fiona body-tri fiona body-at plan 0> 0= if   \ (none: round by a ladder - Pursuer_WalkToGoal; else he stands, not walking on the spot)
         out-of-reach 0= if  still-anim play  then  exit
     then
-    live-door-exit 0>= if  played-room goal-room !  after-t  then
+    live-door-exit 0>= if  after-t  then   \ (she is beyond a doorway he is walking to: his clock does not run down on the way)
     \ (there by his way left - the walkable point nearest her, Debilitas_HeadForFiona's Npc_NearestWalkable: within
     \ 10 of it he stands, Pursuer_BehaviourRun's +0x1590 - not by how far she is: hidden under a bed there is no
-    \ way to her at all, and he walked on against it)
+    \ way to her at all, and he walked on against it) - unless that point is across an open doorway: he walks on
+    \ through it
     way-left 10e f<  d-fiona f@ 15e f< d-fiona f@ f0< 0= and  or if
-        cross-here if  exit  then
-        still-anim play  my-path path-clear
+        live-door-exit 0>=  live-door-open?  and if  mode-walk play
+        else  still-anim play  my-path path-clear  then
     else  mode-walk play  then
     her-unseen @  d-fiona f@ 10e f<  d-fiona f@ f0< 0= and and  my-mode @ after-her = and if  0 mode-t !  then ;   \ (there, and she's not: Pursuer_BehaviourRun)
 : chase-step ( -- )   \ (the step while after her)
     my-path path-left? if  walk-stride drop  else  fiona body-at turn-rate turn-to fdrop  then
     toward-her ;
 : chase-start ( -- )  after-her-act action-look!  no-search search-phase !  ['] chase-step step!  toward-her ;
-defer cross-chase-resume ( -- )   ' noop is cross-chase-resume   \ (S4: put the chase's decision step back)
-defer attack-trace ( -- )   ' noop is attack-trace        \ (S4: the chase's close-range checks)
+defer attack-trace ( -- )   ' noop is attack-trace        \ (S4: the chase's close-range checks, traced after a crossing)
 defer chase-begin ( -- )   ' chase-start is chase-begin   \ (seeing her: stalker.chase)
 defer chasing? ( -- flag )   ' false is chasing?
 defer lost-her ( -- )   ' chase-start is lost-her

@@ -288,87 +288,60 @@ L4 may refine this list when the place instance can record deferred beats.
   `doorway_faded` now returns 0 for an actor whose owner room is live at a seamless exit (S1's
   neighbour exception extended to the played room), so a body crossing a seam is never half-faded
   and cannot be left half-faded at the door.
-  **The chase's target through the opening**: `live-door-target` retargets a plan whose goal lies
-  beyond a live doorway to a point 4 units inside on the owner floor - even when Fiona's proxy
-  triangle is still valid - and `live-door-exit` names the owner-side exit. `toward-her` plans
-  there, refreshes the after-her clock while she is beyond a door and calls `cross-here` at the
-  path's end, which enters through `through`. When the played room changes while he is live,
-  `room-changed` clears his path and goal, so he re-plans through the new doorway instead of
-  running at the old spot.
-  **Base door placements are off for a seam**: `seam-between?` says when two rooms are the sides
-  of a live seam pair. `place-at-exit`, `come-through`, `walk-in`, `enter-her-room`,
-  `back-on-floor`, `placed-anywhere`, `stop-at-door`, `leave-door` and `barge-in` skip their
-  exit-spot / random placement for such a pair while the seamless layer is on; the body stays
-  where it is and the state goes on to `come-into-play`. Original mode and loading doors (not a
-  seam pair) take the old paths unchanged. `seam-came` marks a room reached on foot through a
-  seam; `came-by-seam?` also checks the room pair, so a stale/unset flag cannot re-enable a base
-  placement. A random `placed-anywhere` is never taken in a live room while the layer is on.
-  **Jump trace**: every `body-place` / `body-place-at` placement (and the cast's own) reports
-  through `live_move_note`. A move over 2 units or into another owner room logs
-  `live-jump: frame=... id=... name=... why=... owner=ST_...->ST_... before=(...) after=(...)
-  dist=... tri=...`; the body's own walk and the seam conversion (`why=seam-convert`) are not
-  logged.
-  **Legs at a straddle**: `fit-legs` asks C for the floor the body is on (`live-leg-tri`). While
-  its own triangle is valid that is it; once the body centre is past the opening and its triangle
-  is gone, it returns the last owner-side floor the legs stood on, so the legs stay on the room
-  its feet are still over rather than folding off the mesh. After C converts, the body's target
-  triangle is returned first and the legs fit the target floor.
-  **After the crossing**: `cross-done` sets `seam-came` and `seam-floor-t` (120 frames).
-  `keep-on-floor` then calls `seam-floor!` instead of its usual nearest-triangle search: that
-  clamps the body onto the triangle the crossing gave it and sets its target-floor height. The
-  converted triangle is valid by construction (`navmesh_find` made it), but its doorway flags are
-  blocked for the body's mask - the old `keep-on-floor` treated that as "find the nearest free
-  triangle" and could snap the body a room away. The seam room never takes that search. The
-  conversion also resets the human-leg height easing (`actor_cut`: new height, `fitted` cleared),
-  so a local floor height change (e.g. 50 in one room, 0 in the next) cannot fold the legs across
-  rooms.
-  **Hewie on a handover**: `hewie.fs`'s `on arrived` calls `seamless-hewie-here?` for a nearby
-  Hewie; C's `roomseamless_hewie_here` converts him with the handover matrix. The swap log now
-  names that move `Hewie came with the handover (S4)` instead of `UNEXPECTED`, so it is no longer
-  counted as an unexplained local-position change.
-  **The Fiona read after a crossing**: the live body proxy converts not only the room and position
-  but the nav triangle too (`navmesh_find` under the converted point in the owner room); the old
-  room's triangle index was being used against the owner room's mesh, so the chase's path planning
-  saw her as unreachable and the AI stood still. A converted point in the doorway's undrawn
-  black-box void has no owner-side triangle; it is moved to the nearest owner floor as a read-only
-  place instead of leaving `tri=-1`. In a live seamless room `foot-dist` falls back to the
-  converted direct distance when the path cannot cross the doorway, and `senses` measures both
-  Fiona and Hewie every frame instead of alternating. `cross-read-reset` clears the path, goal,
-  target, Fiona distance and sight flag on a crossing or player room change. If he was after her,
-  `room-changed` sets `repath-her`; the next owner-context frame runs `chase-start` instead of
-  leaving him in `waiting-about`/wandering. The owner-context senses accept a live read in
-  another drawn room (`live-read?`, not just the same owner room), so `foot-dist` is not `-1`
-  merely because she is on the played side of the seam. `toward-her` writes her live read to
-  `goal-tri`/`goal-at` on every replan, so after a crossing the target follows Fiona instead of
-  staying at `cross-done`'s landing point; the same aim is refreshed while a chase runs.
-  `round-to-her` is skipped inside a neighbour owner context (the proxy read is authoritative).
-  A crossing into a neighbour always sets `repath-her`; the frame runs that repath after
-  `modes`, so no other step can replace it before it plans. `cross-start` saves the step,
-  `step-t`, `chase-act`, `act-xt`, `hold-off`, `took` and wanted motion; `cross-done`
-  restores them, keeps an already-running chase step (`chase-run`/`chase-step`) instead of
-  replacing it with a fresh follow, and re-applies the saved walk/attack animation after
-  `actor_cut`. While after her and more than 15 away, a zero `anim` is repaired to `mode-walk`.
-  A live seam doorway is not a base door for `door-watch`/`backing-from-door`; `door-passed`
-  also clears `push-exit`, so the `$404` step-back cannot replace the chase step after a crossing.
-  The body proxy clamps a converted point to the owner floor only while that current point is
-  inside a live doorway void (depth/width/height), never from a remembered point; a point still
-  in the other room keeps moving even if it has no owner-side triangle.
+  **A crossing changes the body, never the AI** (the one design the S4 fixes follow). A body's owner
+  room is a label and a frame. Crossing a seam re-parents it: `roomseamless_actor_convert` sets owner,
+  triangle, place and turn, and the drawn model's caches (legs, shadow, cloth); nothing else. His
+  mode, step, action, timers, animation and attack state are untouched - that is the whole difference
+  from a chase in one room. What belongs to the room he left is not AI but a *read* taken in it: his
+  way (points and triangles of that mesh) and goal. `owner-moved` (`stalker/travel.fs`) drops those,
+  once, and asks the walking steps to plan afresh now (`plan-stale`) instead of when their own timers
+  run out. It runs from `tick-frame` whenever his owner room is not the room his reads were last taken
+  in (`owner-check`; `come-in` clears that memory: a fresh place is not a move), and from
+  `room-changed` when the room played changes under him. Fiona's distance and sight are measured anew
+  every frame from the converted read and are not kept.
+  **A chase crosses by walking.** `live-door-target` retargets a plan whose goal lies beyond a live
+  doorway of his owner room: to a point `SEAMLESS_THROUGH_DEPTH` (3) past the opening's plane on the
+  owner's own doorway floor when the way is open (`live-door-open?`), 4 short of it when the leaf or
+  gate is shut. `plan`, `replan` and `toward-her` take that (`her-plannable?`: her floor, or a live
+  doorway toward her), the ordinary walking step carries him over the plane at his own speed and
+  animation, and `live_body_cross_tick` converts him as the segment crosses the opening. `toward-her`
+  does not stand at the end of such a way. There is no `cross-start`/`cross-step` interlude for a
+  chase and nothing saved or restored; the interlude (`through`) is kept for a route's own door (a
+  patrol leaving by an exit) where nothing is in flight. `foot-dist` falls back to the straight
+  distance only for a read through a live doorway (`beyond-door?`); any other unreachable Fiona is -1,
+  as in the original, and `senses` measures her and Hewie in turn as the original does.
+  **Why the chase did not attack** (found by running a chase with a door beside the same chase without
+  one, the same seeds): (1) `hactor.c`'s `bodied` kept one converted copy of a body for every live-room
+  read, and `body-at` hands out a pointer into it, so `fiona body-at my-at vec-dist` compared his place
+  with itself: in every neighbour-owner tick distance, facing and the reach test were garbage. Each
+  actor now has its own copy. (2) A patch in `frame` played the walk animation whenever `anim` was 0
+  in a chase, so every stand to watch her became a glide along the walk's root motion, never turning
+  her way, and the 20-degree reach test never held. (3) The same-floor test was bypassed in a context
+  to hide (1). All removed; `in-reach?` is the original's.
+  **Freeze and stuck**: the interlude's stop (`stop-at-door` on a 30-frame timer or a lateral miss)
+  left a body standing, step `noop`, anim 0, until its mode clock ran out; a chase no longer enters it.
+  `stuck-check` (a walking step on a walking animation, a way ahead, no attack under way, no move for
+  20 frames) was dead code - it counted down, then tested for up - and, once counting, fell over a
+  float-stack slip in `nearest-seam-door`; it now drops the way and plans afresh, and logs
+  `live-stuck` when a live doorway is within 15.
+  **Legs**: `humanlegs_fit` kept a pointer to `gEngine.room.nav`, which is a *slot*: the played room
+  now, a live neighbour's copy during a context. The feet were planted at draw time on the played
+  room's triangles with the owner's triangle number. The leg state now keeps the header of the mesh
+  it was fitted on.
+  **The swap log** no longer calls a body's own walking step between its two pictures `UNEXPECTED`
+  (only a script placement, an owner change not explained by a crossing, or a move longer than a walk
+  can be); a body's first placement is not a jump from the origin; `come-in` into a room drawn beside
+  the played one puts him on its floor instead of at (0, 0, 0) with no triangle.
   **Seam doorway floors**: when an active seam's line is made, every blocking flag on the nav
   triangles within the doorway's depth and width, on both sides, is cleared in both the played
   room and its loaded neighbour. Only active seam pairs are cleared; other doors keep the base
   game's blocked doorway triangles. This is what lets the A* planner and `navmesh_find`/slide
   see the doorway as floor instead of a wall.
-  **Stuck fallback**: if a chase makes no progress for 20 frames within 15 units of an active
-  seam doorway, `stuck-check` logs `live-stuck` with his position, triangle and doorway, then
-  starts the normal doorway crossing instead of standing. `live-stuck-count`/`live-stuck-reset`
-  expose the count for headless checks.
-  **Legs**: every owner conversion/teleport-sized move calls `actor_cut`, which now resets the
-  full leg-fit state (nav, tri, asked, fitted, plant, height/last, keep) as well as the easing.
-  `live-cross-state` logs, for 90 frames after each crossing, the owner, the Fiona place the AI
-  read (room, triangle, local), her real place, both distances, the AI mode, the path target,
-  `anim`, `step`, `step_t`, `step_kind`, the wanted motion, chase/attack/combo state, path state
-  and live-door exit. It reports the real played room (`played-room`) rather than the context
-  room, and computes `dist` from the converted read and his owner-local body.
+  **Legs at a straddle** (the route interlude): `fit-legs` asks C for the floor the body is on
+  (`live-leg-tri`): its own triangle while valid, else the last owner-side floor the legs stood on.
+  `live-cross-state` logs, for 90 frames after a crossing, the owner, the Fiona read, both distances,
+  mode, path target, `anim`, step, the wanted motion (`want-motion`: what his step and action ask
+  for), chase/attack/combo state and the attack inputs (`live-attack-state`).
   **Trace**: every crossing logs `live-trace: cross-start|cross-done|cross-offscreen|
   cross-offscreen-done id= name= owner=ST_... tri= pos=(...) goal=ST_... local=(...) fade=...
   alpha=... doorway-fade=...`; `cross-start`'s local is the owner-side approach, `cross-done`'s is
@@ -378,12 +351,13 @@ L4 may refine this list when the place instance can record deferred beats.
   Checked headless (`rooms_test_live_stalker`, `HGA_SEAM_FLAT=1`): the story stalker walks
   ST_011 exit 1 -> ST_012 (the `inv: cross` line above) and back ST_012 exit 1 -> ST_011; the
   same doorway is then crossed **ten times in a row** with every end in the room beyond, the body
-  drawn, and one `inv: cross` per trip. A real chase crosses the door with `mode=0`, a valid
-  `read_tri`/`ai_dist`, `goal-at` at Fiona's read and the chase step intact (the test also ran
-  five times headless with `live-cross-state`); its trace records the step, wanted walk and path
-  so a held or standing step is visible. The headless chase also checks that the body triangle
-  changes across the crossing, that 30 frames later `anim` equals the wanted motion, and that
-  no `live-stuck` event is counted. Headless `--test` windows are created hidden, non-focusable
+  drawn, and one `inv: cross` per trip. `rooms_test_live_chase` (`HGA_SEAM_FLAT=1`; 2 chases a doorway in the quick run, 20 below
+  `full-suite`) chases Fiona through each seam doorway between ST_019, ST_01A and ST_01B, each way, with
+  her in the room beyond and with her leaving the room he is in, plus no-door chases in the same
+  rooms, and fails if he never gets through, his triangle is none, he walks in place over 20 frames,
+  his `anim` is not `want-motion` for over 20 frames or 30 frames after the crossing, a frame that
+  begins well within reach, facing her, ends with no attack picked, or he is never offered the attack.
+  Headless `--test` windows are created hidden, non-focusable
   and as utility windows, with `SDL_SetWindowFocusable(false)`; no foreground/focus API is used.
   A player handover (`seamless-go`) during his crossing ends
   with both in ST_012 and him still drawn. The played room changes only at the crossing point;

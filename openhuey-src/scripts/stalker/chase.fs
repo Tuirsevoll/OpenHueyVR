@@ -32,7 +32,9 @@ USING: stalker-names engine game-state actors messages common facts flag-names p
 ' stand-watch is to-stand
 \ walking or stalking at her (Pursuer_CloseIn + Debilitas_ChaseTarget): his way to her re-planned
 \ every 15 frames; straight at her once nothing is in the way
-: replan ( -- )  15 step-t !  fiona body-tri dup 0< if  drop  else  fiona body-at plan 0> 0= no-way !  then ;
+: replan ( -- )   \ (S4: a way to her through a live doorway counts as one to her floor)
+    15 step-t !  0 plan-stale !
+    her-plannable? if  fiona body-tri fiona body-at plan 0> 0= no-way !  then ;
 \ Debilitas: her triangle one he can't stand on (Debilitas_ChaseTarget, Npc_TriBlocked): straight at her once the way's end
 \ lies straight ahead and he is no more than 10 further from her than it is
 : cut-to-her? ( -- flag )
@@ -44,7 +46,7 @@ USING: stalker-names engine game-state actors messages common facts flag-names p
     self body-tri my-at end self body-mask v-walk et <> if  false exit  then
     my-at fiona body-at vec-dist  fiona body-at end vec-dist f-  10e f<= ;
 : at-her ( -- )
-    -1 step-t +!  step-t @ 0< {: set-off :}  step-t @ 0> 0= if  replan  then
+    -1 step-t +!  step-t @ 0< {: set-off :}  step-t @ 0> 0=  plan-stale @ or if  replan  then
     no-way @  set-off base-chase @ or  and if  out-of-reach if  exit  then  then   \ (no way to her: round by a ladder -
     \ Pursuer_CloseIn as he sets off, the Pursuer's ChaseTarget all the way)
     fiona self body-mask straight? if  fiona body-at step-toward exit  then
@@ -225,7 +227,7 @@ defer look-about-her ( -- )   ' noop is look-about-her   \ (his look round: stal
     hold-off @ if  false exit  then
     d-her fdup strike-range f< 0=  fdup f0< or if  fdrop false exit  then
     fdup ground-gained f<  10e f< or 0= if  false exit  then
-    fiona body-at heading-to yaw f- angle-wrap fabs 20e deg>rad f<  same-floor? live-ctx? or  and ;
+    fiona body-at heading-to yaw f- angle-wrap fabs 20e deg>rad f<  same-floor? and ;
 : attack! ( -- )
     her-plight @   \ (out of reach - thrown, down, aside - too: his table for being by her, taunts and a way round)
     dup free-plight calming-plight 1+ within 0= if  drop free-plight  then  choose ;
@@ -299,7 +301,6 @@ create side-pt /vec allot
 defer gave-up? ( -- flag )   ' false is gave-up?
 : chase-run ( -- )
     1 chase-t +!
-    aim-at-her   \ S4: a chase in an owner context always has her live read as its goal
     hold-off @ if  -1 hold-off +!  then
     act-xt @ execute
     step-done @ if  gave-up? if  exit  then  then
@@ -330,11 +331,8 @@ defer gave-up? ( -- flag )   ' false is gave-up?
     else
         d-her close-reach f> if  seen-far chance# f<= if  walk-at-act seen-far walk-frames hold-for  else  stalk-act seen-far stalk-frames hold-for  then
         else  fdrop stand-watch  0 hold-t !  then
-    then
-    toward-her ;   \ S4: a chase begun after a crossing must plan her live read at once
+    then ;
 ' chase-now is chase-begin
-: resume-chase-step ( -- )  ['] chase-run step! ;
-' resume-chase-step is cross-chase-resume
 : attack-angle ( -- ) ( F: -- a )  fiona body-at heading-to yaw f- angle-wrap fabs ;
 : attack-state-trace ( -- )
     self body-tri

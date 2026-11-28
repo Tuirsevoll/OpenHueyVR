@@ -6,7 +6,7 @@
 \ (Pursuer_ModesSearching off screen, Pursuer_SearchRouteIn) and coming into the room being
 \ played (Pursuer_EnterRoom; Pursuer_BackOnMesh when she comes into his).
 IN: stalker.travel
-USING: engine game-state actors messages common facts flag-names paths vectors doors stalker-names stalker.state stalker.senses stalker.moving stalker.search stalker.tables stalker.anims stalker.spots ;
+USING: engine game-state actors messages common facts flag-names paths vectors doors stalker-names stalker.state stalker.senses stalker.moving stalker.search stalker.tables stalker.names stalker.anims stalker.spots ;
 
 : my-room ( -- room )  self body-room ;
 \ S3: his owner room is live - the played room, or one drawn beside it. Only the story's stalker
@@ -227,12 +227,12 @@ defer to-door-on-entry ( exit -- )   ' drop is to-door-on-entry
 \ blow's hold (+0x14D0), the growl after a stumble (+0x16F5), unshaken (+0x16F7), a stop's wait (+0x1798)
 : door-passed ( -- )
     0 took !  0 by-her !  0 hold-off !  -1 cry !  0 growl-after !  0 unshaken !  0 stop-wait !
-    0 crossing !  0 cross-t !  0 cross-epoch !  0 seam-came !  0 seam-floor-t !  0 cross-trace-t !  0 repath-her !
+    0 crossing !  0 cross-t !  0 cross-epoch !  0 seam-came !  0 seam-floor-t !  0 cross-trace-t !
     -1 push-exit !
     freeze-t @ if  0 freeze-t !  unfrozen  then ;
 : stop-at-door ( exit -- )   \ S3: his room is live and his way led out: stand on its side of the door
     {: e :}
-    0 crossing !  0 cross-t !  0 cross-epoch !  0 seam-came !  0 seam-floor-t !  0 cross-trace-t !  0 repath-her !
+    0 crossing !  0 cross-t !  0 cross-epoch !  0 seam-came !  0 seam-floor-t !  0 cross-trace-t !
     e live-door-stop drop
     live-quiet? if
         room-id e room-exit-leads drop  room-id swap seam-between? 0= if
@@ -265,9 +265,25 @@ create cross-spot /vec allot
     my-model @ doorway-faded
     my-model @ actor act.alpha sf@
     live-trace-cross ;
-: cross-read-reset ( -- )   \ S4: no cached Fiona distance or old room path once the owner changes
-    my-path path-clear  -1 goal-tri !  -1 making-for !  0e to-door f!
-    0e 0e 0e goal-at vec!  -1e d-fiona f!  0 sees-fiona ! ;
+\ ---- S4: his owner room changed ----
+\ The one thing a crossing does to him: his body is another room's (C: roomseamless_actor_convert -
+\ owner, triangle, place, turn, and the drawn model's caches - legs, shadow, cloth). His AI is his own
+\ and is not touched: mode, step, action, timers, animation, attack state, what he heard and saw go
+\ on as they were, and that is the whole difference from a chase in one room. What does belong to the
+\ room he left is not his AI but a read taken in it - his way (points and triangles of that mesh) and
+\ the goal aimed at - and those are dropped here, once, whenever the room his reads were last taken
+\ in is not his owner room (`tick-frame`), or the room played changes under him (`room-changed`),
+\ and the walking steps are asked to plan afresh at once (`plan-stale`) rather than when their own
+\ timers run out, so he does not stand on the far side while they do. Fiona's distance and sight
+\ are measured anew each frame from the converted read; they are not kept here.
+: owner-moved ( -- )
+    my-path path-clear  -1 goal-tri !  -1 plan-stale !
+    my-at vec@ stuck-at vec!  0 stuck-t ! ;
+: owner-check ( -- )   \ (each frame, before anything reads: the room his reads were taken in - stored +1: 0 none yet, as when he has just come in)
+    my-room 1+ last-room @ <> if
+        last-room @ 0<> if  owner-moved  then
+        my-room 1+ last-room !
+    then ;
 create cross-read-at /vec allot
 create stuck-c /vec allot  create stuck-n /vec allot
 fvariable stuck-half  fvariable stuck-d  variable stuck-exit
@@ -279,8 +295,7 @@ fvariable nc-x fvariable nc-y fvariable nc-z  fvariable nn-x fvariable nn-z
             stuck-half f!  nn-z f!  nn-x f!  nc-z f!  nc-y f!  nc-x f!
             nc-x f@ nc-y f@ nc-z f@ stuck-c vec!
             nn-x f@ 0e nn-z f@ stuck-n vec!
-            stuck-c my-at vec-dist-xz
-            stuck-d f@ f< if  stuck-d f!  i stuck-exit !  then
+            stuck-c my-at vec-dist-xz  fdup stuck-d f@ f< if  stuck-d f!  i stuck-exit !  else  fdrop  then
         else
             fdrop fdrop fdrop fdrop fdrop fdrop
         then
@@ -289,11 +304,20 @@ fvariable nc-x fvariable nc-y fvariable nc-z  fvariable nn-x fvariable nn-z
     step @ ['] chase-step = if  1 exit  then
     step @ ['] walking = if  2 exit  then
     step @ ['] noop = if  3 exit  then  4 ;
-: want-motion ( -- anim )   \ (the motion this mode/step wants now)
+: want-motion ( -- anim )   \ the motion his step and action ask for now: what `anim` should be
+    chasing? if   \ (his chase: walking at her, or stalking her - else the action's own motion, played already)
+        chase-act @ walk-at-act = if  walk-fast exit  then
+        chase-act @ stalk-act = if  walk-slow exit  then
+        anim @ exit
+    then
     step-kind 3 = if  anim @ exit  then   \ (a held/noop step keeps what it carries)
-    my-mode @ after-her = if
-        d-fiona f@ 15e f> d-fiona f@ f0> and if  mode-walk  else  still-anim  then
-    else  mode-walk  then ;
+    step-kind 1 = if   \ (after her, not yet seeing her: walking her way while it is more than 10 long)
+        my-path path-left?  way-left 10e f>  and if  anim @ $FF00 and walk-anim = if  anim @  else  mode-walk  then  else  anim @  then  exit   \ (its walk is picked as it re-plans, each 30 frames: any walk will do)
+    then
+    step-kind 2 = if   \ (his route's walk: a walk, or the stand it slows to at the end)
+        anim @ $FF00 and walk-anim =  anim @ still-anim =  or if  anim @  else  mode-walk  then  exit
+    then
+    anim @ ;   \ (any other step - a search's look, a turn, a blow - plays what it asked for)
 : cross-state-trace ( -- )   \ S4: owner, the Fiona the AI reads, its distance, mode, target and walk
     attack-trace
     my-room
@@ -317,16 +341,8 @@ fvariable nc-x fvariable nc-y fvariable nc-z  fvariable nn-x fvariable nn-z
     d-fiona f@ fdup f0< if  fdrop cross-read-at my-at vec-dist  then
     goal-at vec@
     live-cross-state ;
-: cross-done ( -- )
-    my-mode @ after-her =  sees-fiona @  or  lead @ pull-fiona =  or {: chase :}
-    \ Capture the motion the cross must restore before actor_cut / the room reset.
-    cross-prev-want @ dup 0> if
-        resume-want !
-    else
-        drop
-        my-mode @ after-her = if  mode-walk  else  anim @  then  resume-want !
-    then
-    cross-read-reset
+: cross-done ( -- )   \ (the route's door walked: his body is the room beyond's - the doors' bookkeeping, then on as in the room)
+    owner-moved
     s" cross-done" cross-say
     0 crossing !
     door-passed
@@ -337,26 +353,11 @@ fvariable nc-x fvariable nc-y fvariable nc-z  fvariable nn-x fvariable nn-z
     1 door-i +!
     -1 making-for !  0 knock-t !  0 entering !  0 barging !  0 out-going !  0 wandering-out !
     0 cross-t !
-    cross-prev-mode @ after-her = if  after-her mode!  then
-    chase if
-        cross-prev-step @ step !  cross-prev-step-t @ step-t !  cross-prev-step-done @ step-done !
-        cross-prev-act @ chase-act !  cross-prev-act-xt @ act-xt !
-        cross-prev-hold-off @ hold-off !  cross-prev-took @ took !
-        after-her mode!
-        cross-chase-resume
-        aim-at-her
-        resume-want @ play-now
-        -1 repath-her !
-        exit
-    then
     my-room played-room = if
         my-mode @ after-her = if  after-t  then
         come-into-play exit
     then
-    \ S4: he crossed into a neighbour. Whatever mode the doorway interrupted, the
-    \ next owner-context frame must rebuild a chase toward her converted read.
-    -1 repath-her !
-    exit ;
+    search-again ;
 : cross-line! ( -- ok? )   \ S4: the crossing's doorway line, read afresh in its owner's frame
     cross-exit @ live-door-line 0= if
         fdrop fdrop fdrop fdrop fdrop fdrop  false exit
@@ -416,14 +417,8 @@ fvariable nc-x fvariable nc-y fvariable nc-z  fvariable nn-x fvariable nn-z
     goal-tri @ goal-at plan 0> 0= if  cross-exit @ stop-at-door exit  then
     my-at cross-spot vec-dist 6e f< if  cross-door exit  then
     mode-walk play  ['] cross-walking step! ;
-: cross-start ( e room' exit' -- )
+: cross-start ( e room' exit' -- )   \ (his route's door: a walk through a live doorway)
     cross-exit-to !  cross-room !  cross-exit !
-    step @ cross-prev-step !  step-t @ cross-prev-step-t !  step-done @ cross-prev-step-done !
-    chase-act @ cross-prev-act !  act-xt @ cross-prev-act-xt !  my-mode @ cross-prev-mode !
-    hold-off @ cross-prev-hold-off !  took @ cross-prev-took !
-    my-mode @ after-her = if
-        in-attack @  combo @ 0< 0=  or if  anim @  else  mode-walk  then
-    else  anim @  then  cross-prev-want !
     cross-room @ goal-room !
     -1 crossing !  0 cross-t !  0 seam-came !  0 seam-floor-t !  0 cross-trace-t !
     room-epoch cross-epoch !
@@ -433,26 +428,22 @@ fvariable nc-x fvariable nc-y fvariable nc-z  fvariable nn-x fvariable nn-z
     r room-live?
     my-room room-live? and
     live-ctx?  my-room room-id =  or  and ;
-: stuck-push ( -- )
-    stuck-exit @ 0< if  exit  then
-    room-id stuck-exit @ room-exit-leads {: room' exit' :}
-    room' 0>=  room' my-room <>  and  room' room-live?  and if
-        self body-tri stuck-exit @ my-at vec@ live-stuck
-        stuck-exit @ room' exit' cross-start
-    then
-    0 stuck-t ! ;
+\ ---- a walk that makes no headway ----
+\ He wants to go on - a walking animation, a way ahead, no attack under way - but his place has not
+\ changed for 20 frames: the way is dropped and planned afresh (the walking steps plan when `plan-stale`
+\ is set). Near a live doorway the stop is logged (`live-stuck`) so a headless run can count it.
+: wants-to-walk? ( -- flag )
+    anim @ $FF00 and walk-anim =  my-path path-left? and  in-attack @ 0= and ;
 : stuck-check ( -- )
     crossing? if  exit  then
-    step-kind 3 = if  exit  then
-    my-at stuck-at vec-dist-xz 0.25e f> if
-        my-at vec@ stuck-at vec!  0 stuck-t !
-    else
-        -1 stuck-t +!
+    wants-to-walk? 0=  my-at stuck-at vec-dist-xz 0.25e f>  or if
+        my-at vec@ stuck-at vec!  0 stuck-t !  exit
     then
-    stuck-t @ 20 >= if
-        nearest-seam-door
-        stuck-exit @ 0>=  stuck-d f@ 15e f<=  and if  stuck-push  then
-    then ;
+    1 stuck-t +!  stuck-t @ 20 < if  exit  then
+    0 stuck-t !
+    nearest-seam-door
+    stuck-exit @ 0>=  stuck-d f@ 15e f<=  and if  self body-tri stuck-exit @ my-at vec@ live-stuck  then
+    my-path path-clear  -1 plan-stale ! ;
 : through ( exit -- )
     {: e :}  my-room e room-exit-leads {: room' exit' :}
     room' 0>=  room' my-room <>  and  room' live-cross-room?  and
@@ -478,10 +469,6 @@ fvariable nc-x fvariable nc-y fvariable nc-z  fvariable nn-x fvariable nn-z
     then
     next-door door-exit making-for !  stretch to-door f! ;
 
-: live-cross-here ( -- crossed? )
-    live-door-exit dup 0< if  drop false exit  then
-    through true ;
-' live-cross-here is cross-here
 
 \ ---- a knock at a shut door into her room (Pursuer_KnockAtDoor: a sound by his kit's knocks -
 \ Debilitas $28 or $23 -, bank 7, at the door on her side), then 60..120 frames' wait - longer
@@ -685,19 +672,10 @@ create fs-a /vec allot  create fs-b /vec allot
     placed-anywhere  come-into-play ;
 : room-changed ( room -- )
     in-game @ 0= if  drop exit  then
-    cross-read-reset
     seam-came @ if  90 cross-trace-t !  then
     my-room = if
-        was-live @ if
-            my-path path-clear  -1 goal-tri !
-            my-mode @ after-her = if  -1 repath-her !  then
-            exit
-        then
+        was-live @ if  owner-moved exit  then   \ (she came into the room he was live in: his place is his - I3)
         back-on-floor exit
     then
-    live-owner? if
-        my-path path-clear  -1 goal-tri !
-        my-mode @ after-her = if  -1 repath-her !  then
-        exit
-    then
+    live-owner? if  owner-moved exit  then      \ (his room is still drawn beside hers: he goes on in it)
     gone-from-view ;

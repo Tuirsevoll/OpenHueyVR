@@ -135,11 +135,15 @@ create figure-pck 32 allot   create figure-tex 32 allot
 : unheld ( -- )
     0 script-held !  0 posed !  0 take-asked !  0 look-on !  -1 sm-who !  0e 0e 0e look-pt vec!  0 door-script !
     0 noclipped !  my-floor @ body-mask! ;
+: placed-in-live? ( room tri -- flag )   \ (S4: a room drawn beside the played one has its floor: he is put on it, not at the origin of nothing)
+    over room-live?  over 0< 0=  and  0= if  2drop false exit  then
+    {: room tri :}  room live-ctx-enter 0= if  false exit  then
+    room tri dup tri-center body-place  live-ctx-leave  true ;
 : come-in ( room tri -- )
-    loaded @ 0= if  play-slot load  then  forget-leads
+    loaded @ 0= if  play-slot load  then  forget-leads  0 last-room !   \ (a fresh place: no room his reads were taken in)
     {: room tri :}
     room room-id = if  room tri dup tri-center body-place
-    else  room -1 0e 0e 0e body-place  then                         \ (out of sight: in that room, nowhere yet)
+    else  room tri placed-in-live? 0= if  room -1 0e 0e 0e body-place  then  then   \ (out of sight: in that room, nowhere yet - unless it is drawn beside this one: then on its floor)
     -1 in-game !  0 growl-t !  own-move-mode my-move-mode !  -1 anim !
     hp @ 0> 0= if  hp-max @ hp !  then
     well-cond cond !  0 reeling !  0 hits !
@@ -220,18 +224,6 @@ $1300 constant gesture-anims
     away? if  away  pose  tell-danger  exit  then
     thaw  hurt-down  senses  door-watch  modes  dog-temper  shut-behind  ladder-watch
     played? if  crossing? 0= if  keep-on-floor 0= if  placed-anywhere  then  then  then
-    \ S4: after a crossing an after-her mode can be left with a cleared target.
-    \ Run the pending repath here, after `modes` has had its say, so nothing
-    \ replaces the chase step before it plans her live read.
-    repath-her @ 0<> if
-        0 repath-her !
-        chasing?  step @ ['] chase-step =  or if  resume-chase  else  chase-start  then
-    then
-    \ S4: actor_cut can leave the walk motion at 0 after a crossing, while the
-    \ chase still wants its walk. Restore it until a real step/act asks otherwise.
-    my-mode @ after-her =  resume-want @ 0>  and  anim @ 0=  and if
-        resume-want @ play-now
-    then
     step @ ?dup if  execute  then   \ (his search waits while he reels - struck, down: the original's behaviour is
     my-mode @ after-her =  step-kind 3 <>  and if  stuck-check  then
     reeling @ 0= if  search  then  played? looking   \ only picked at a step's end; then Pursuer_Think's head)
@@ -434,6 +426,7 @@ variable was-room   \ (the body's room before a placement: what the owner log co
     room-id body-room!
     self body-room was-room @ <> if  my-model @ figure-placed  then ;
 : tick-frame ( -- )
+    in-game @ self body? and if  owner-check  then   \ (S4: a body converted to another room since his last frame: his way and goal dropped)
     my-model @ scene-has?  dup 0=  in-cast @ and if  0 hidden !  then  in-cast !
     in-game @ in-cast @ and if  tell-doing  loaded @ if  status  then  exit  then
     in-game @ still-held @ panic-starting state-flag? or and if  tell-doing  loaded @ if  status  then  exit  then

@@ -5,8 +5,7 @@
 IN: stalker.senses
 USING: engine game-state actors messages common facts flag-names paths vectors stalker.state ;
 
-create senses-at /vec allot
-: my-at ( -- v )  self body-at vec@ senses-at vec! senses-at ;   \ (copy: a proxy read may be overwritten)
+: my-at ( -- v )  self body-at ;
 : fiona ( -- id )  fiona-cached @ ;
 : hewie ( -- id )  hewie-cached @ ;
 : here? ( id -- flag )   \ in the game and in my room
@@ -21,6 +20,13 @@ create senses-at /vec allot
 : straight? ( id mask -- flag )
     {: who mask :}  who body-tri 0< if  false exit  then
     self body-tri my-at who body-at mask v-walk  who body-tri = ;
+\ S4: that body's read, in my owner room's frame, lies through one of its live doorways: a plan to it
+\ ends at the opening (stalker/moving.fs `plan`), and over its plane when the way is open. The
+\ copy is retargeted, never the body's own read.
+create beyond-at /vec allot
+: beyond-door? ( id -- flag )
+    dup 0< if  drop false exit  then  dup body? 0= if  drop false exit  then
+    body-at vec@ beyond-at vec!  -1 beyond-at live-door-target drop  live-door-exit 0>= ;
 
 \ ---- on foot (Npc_DistanceTo): straight there if nothing's in the way, else along a way
 \ planned over the floor; -1 no way ----
@@ -31,9 +37,9 @@ create senses-at /vec allot
     probe-path self body-tri my-at who body-tri who body-at self body-mask path-plan 0> if
         probe-path my-at path-rest
     else
-        \ in a live seamless room the converted read is authoritative: a path that cannot cross
-        \ the doorway must not leave him seeing her as unreachable forever
-        seamless-on? self body-room room-live? and  live-ctx? or if  my-at who body-at vec-dist  else  -1e  then
+        \ through a live doorway the plan ends at the opening and the rest is the straight way on;
+        \ anything else unreachable stays so (-1: no way - the original's)
+        who beyond-door? if  my-at who body-at vec-dist  else  -1e  then
     then ;
 
 \ ---- sight: within his range and half an angle either side of where he looks, and nothing
@@ -82,13 +88,8 @@ create round-pt /vec allot
     self body-room room-id <> if
         -1e d-fiona f!  -1e d-hewie f!  0 sees-fiona !  0 sees-hewie !  exit
     then
-    seamless-on? self body-room room-live? and if
-        fiona foot-dist d-fiona f!
-        hewie foot-dist d-hewie f!
-    else
-        sense-turn @ if  fiona foot-dist d-fiona f!  else  hewie foot-dist d-hewie f!  then
-        sense-turn @ 0= sense-turn !
-    then
+    sense-turn @ if  fiona foot-dist d-fiona f!  else  hewie foot-dist d-hewie f!  then
+    sense-turn @ 0= sense-turn !
     self body-yaw head-yaw f@ f+ angle-wrap view-heading f!   \ (his head's turn added: Npc_WhoAround; stalker/head.fs)
     fiona here? if  fiona-in-reach?  else  false  then  sees-fiona !
     hewie here? if  hewie-in-reach?  else  false  then  sees-hewie ! ;

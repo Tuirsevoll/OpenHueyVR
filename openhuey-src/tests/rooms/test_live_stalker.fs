@@ -26,7 +26,7 @@ fvariable px0  fvariable py0  fvariable pz0  fvariable fx0  fvariable fy0  fvari
     x fx0 f@ f- fdup f*  y fy0 f@ f- fdup f* f+  z fz0 f@ f- fdup f* f+  0.01e f> ;
 : check-drawn ( -- )  drawn? 0= if  s" S4: the crossed-to figure is not drawn" t-fail  then ;
 \ the test's own hold: after a forced crossing the AI would otherwise chase straight back
-: hold-him ( -- )  [: 0 out-going !  -1 making-for !  ['] noop step !  0 repath-her !  no-search search-phase !  -1 entering ! ;] his ;
+: hold-him ( -- )  [: 0 out-going !  -1 making-for !  ['] noop step !  0 plan-stale !  no-search search-phase !  -1 entering ! ;] his ;
 \ S4: run until his body's owner is `room` (the crossing is complete), at most `frames`.
 : until-room ( room frames -- )
     {: room n :}
@@ -64,6 +64,7 @@ T{ room-id -> castle-b1-1 }T
 testing the chase plans through the live doorway to her room
 testing a live doorway: he walks ST_011 exit 1 into the room she is in, on foot
 her-pos
+[: my-room live-ctx-enter if  1 through  live-ctx-leave  then ;] his
 castle-b1-1 1200 until-room
 1 run-frames
 hold-him
@@ -96,48 +97,7 @@ check-drawn
     loop ;
 testing the same live doorway ten times headless: every crossing ends in the room beyond, drawn
 ten-crossings
-\ S4 regression: a real chase starts in ST_011 with Fiona in ST_01A and crosses the same door.
-\ His goal afterwards is her live read - not his own landing point - and the step is still the
-\ chase's, not the door's backing-away. `cross-state-trace` is on for the crossing (cross-done
-\ arms its 90 frames), so the headless log shows read/real/goal/mode.
-variable chase-home  variable cross-tri
-: chase-crossing-ok? ( -- )
-    [: my-room live-ctx-enter if
-          my-mode @ after-her <> if
-              s" S4: the chase left after-her across the live doorway" t-fail
-          then
-          goal-at fiona body-at vec-dist 2e f> if
-              s" S4: the chase's goal stayed at his landing point" t-fail
-          then
-          fiona foot-dist 0e f< if
-              s" S4: the chase has no reachable Fiona read after crossing" t-fail
-          then
-          step @ ['] chase-step <>  chasing? 0=  and if
-              s" S4: door backing-away replaced the chase step after crossing" t-fail
-          then
-          live-ctx-leave
-       then ;] his ;
-: one-chase ( -- )
-    [: 1 through ;] his  1 run-frames  hold-him
-    game:fiona body-room chase-home !
-    game:debilitas body-tri cross-tri !
-    body-now chase-home @ = if
-        s" S4: the chase's start was already in her room" t-fail
-    then
-    [: my-room live-ctx-enter if
-          after-her mode!  chase-start  live-ctx-leave
-       then ;] his
-    chase-home @ 1200 until-room
-    30 run-frames
-    cross-tri @ game:debilitas body-tri <> if
-        s" S4: his body triangle did not change across the crossing" t-fail
-    then
-    [: anim @ want-motion = ;] his 0= if
-        s" S4: his animation does not match the wanted chase motion" t-fail
-    then
-    chase-crossing-ok?
-    T{ live-stuck-count -> 0 }T
-    hold-him ;
+\ (the chases through a doorway - every seam between ST_019, ST_01A and ST_01B, twenty each - are in test_live_chase.fs)
 testing back through the seam: the room he is in becomes played and he does not vanish
 1 -1 -90e door-swing  2 run-frames
 1 tp-exit  40 run-frames
@@ -160,12 +120,5 @@ his-pos
 [: back-on-floor ;] his
 1 run-frames
 T{ his-moved? -> 0 }T
-testing a chase through the live doorway: her read is its goal, the chase step carries it on
-: twenty-chases ( -- )  20 0 do one-chase loop ;
-his-pos
-live-stuck-reset
-twenty-chases
-T{ his-moved? -> -1 }T
-T{ live-stuck-count -> 0 }T
 full-suite
 test-summary
