@@ -320,7 +320,7 @@ create who-at /vec allot
 : unload ( -- )
     who @ 0< 0= if  who @ -1 cast-as  then
     model @ 0< 0= if  model @ actor-free  then
-    -1 model !  -1 who !  0 in-scene !  ['] still act !  body-off ;
+    -1 model !  -1 figure-model!  -1 who !  0 in-scene !  ['] still act !  body-off ;
 : model-load ( file len id -- model )   \ (its kind's textures when it has its own)
     kind-textures dup if  actor-load-textured  else  2drop actor-load  then ;
 \ its legs (each human model class's Loaded: +0x890..+0x8AC) by its kind - Lorenzo's hanging figure
@@ -333,7 +333,8 @@ create who-at /vec allot
     case  hanging-lorenzo of  $2B $22  endof  fiona-double of  $21 $17  endof  fiona-double-2 of  $21 $17  endof
           >r -1 -1 r>  endcase ;
 : load ( file len id -- )
-    {: id :}  unload  id model-load model !  id who !  id model @ cast-as
+    {: id :}  unload  id model-load model !  model @ figure-model!   \ (S1: the live set's bridge - a scene's figure is found by its model)
+    id who !  id model @ cast-as
     id kind-motions dup if  model @ -rot motion-table  else  2drop  then
     model @ id kind-legs human-legs  model @ id kind-head head-bones
     0 look-on !  -1 look-who !  0e 0e 0e look-pt vec!  0e head-yaw f!   \ (Pursuer_Reset; +0x100 -1 as made)

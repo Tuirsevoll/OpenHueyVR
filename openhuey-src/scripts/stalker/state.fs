@@ -206,6 +206,7 @@ state: stalker-state
   \ scripted look (+0x16F9) and its point (+0x1700); the story's door use under way (moves 3 / 4)
   cell field posed  cell field sm-kind  cell field sm-a  cell field sm-b  /vec field sm-at  1 floats field sm-yaw
   cell field sm-done  cell field sm-who  cell field sm-walk  cell field hidden
+  cell field kept              \ S1: its room stopped being played but is still a drawn neighbour - the hide said once
   cell field look-on  /vec field look-pt
   cell field door-script
   cell field take-asked         \ the story's action for him asked (+0x14E8 5: taken at his next frame, if in the room played)

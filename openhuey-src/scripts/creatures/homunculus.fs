@@ -465,7 +465,8 @@ $80 constant grab-noise
 
 : start ( -- )   \ its model, on the floor if in the room being played, facing as placed
     walks-to-a-spot? awake @ 0= and to-spot-free !
-    s" O_HMB/HMB_000" actor-load dup model !  s" motions-homunculus" motion-table   \ (D_0042C730: its motions)
+    s" O_HMB/HMB_000" actor-load dup model !  dup figure-model!   \ (S1: the live set's bridge)
+    s" motions-homunculus" motion-table   \ (D_0042C730: its motions)
     0 actor@ act.visible l!  rest-anim play-now
     3e 6e body-size
     in-play? if  on-the-floor  else  body-off  then
@@ -500,7 +501,7 @@ $80 constant grab-noise
 
 behaviour homunculus
   on spawned ( -- )
-      -1 model !  trip trip-reset  -1 trip t.locks !  body-off  0e fall f!  0e fall-v f!
+      -1 model !  -1 figure-model!  trip trip-reset  -1 trip t.locks !  body-off  0e fall f!  0e fall-v f!
       self subscribe tick  self subscribe arrived  self subscribe leaving-room
       self subscribe fiona-doing  self subscribe fiona-unseen  self subscribe fiona-blow
       self subscribe stalker-doing  self subscribe fiona-plight  -1 stalker !  100 stalker-age ! ;

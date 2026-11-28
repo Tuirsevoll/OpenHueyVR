@@ -130,8 +130,14 @@ int roomseamless_follower_actor(int i, int *room);
 /* 1 while the handover is in progress (a script's leaving-room runs inside it): the scripts use
  * it to tell a seamless crossing from an ordinary room change. */
 int roomseamless_handover(void);
-/* the drawn Actor of a hactor, by its name's model; -1 if it is not one the live set knows */
+/* the drawn Actor of a hactor: the model its behaviour last loaded for it (bound by
+ * `figure-model!`), else by its name's model; -1 if it is not one the live set knows */
 int roomseamless_actor_model(int id);
+/* S1: the drawn model a hactor's own `model` field holds (-1: none). The behaviours that load a
+ * model say so (`figure-model!`, bind_engine.c), so a scene's figure - `cast3`, not one of the
+ * seven named characters the name table knows - is found like any other: its owner room, the
+ * neighbour draw and the figure logs all read it through roomseamless_actor_model. */
+void roomseamless_bind_model(int hactor, int model);
 int roomseamless_live_room(int room);
 /* 1 if `room` is a drawn neighbour (not the played room) */
 int roomseamless_room_neighbour(int room);

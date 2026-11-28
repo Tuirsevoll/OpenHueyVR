@@ -406,12 +406,12 @@ void roomseamless_figure_kept(int model) {
     int room = body_room_fresh(model);
 
     if (room >= 0) {
-        slog("neighbour: %s: cast.fs's hide on leaving skipped - ST_%03X is not the played room but "
-             "is still one of its seam neighbours (visibility, pose and place kept)\n",
+        slog("neighbour: %s: the hide on leaving was skipped - ST_%03X is not the played room but is "
+             "still one of its seam neighbours (visibility, pose and place kept)\n",
              a != NULL && a->name[0] != 0 ? a->name : "a figure", room);
     } else {
-        slog("neighbour: %s: cast.fs's hide on leaving skipped - its room is still a seam neighbour "
-             "of the played one (visibility, pose and place kept)\n",
+        slog("neighbour: %s: the hide on leaving was skipped - its room is still a seam neighbour of "
+             "the played one (visibility, pose and place kept)\n",
              a != NULL && a->name[0] != 0 ? a->name : "a figure");
     }
 }
@@ -529,7 +529,18 @@ int roomseamless_actor_convert(int id, const Mat4 *T, int to_room) {
     return 1;
 }
 
-/* the drawn Actor of a hactor (the model a character's scripts loaded), by its name's model */
+/* S1: the drawn model a hactor's `model` field holds, as its behaviour loaded it (0: never said;
+ * else the model + 1, so -1 "none" is told from "not bound yet") */
+static int sBoundModel[HACTOR_MAX];
+
+void roomseamless_bind_model(int hactor, int model) {
+    if (hactor >= 0 && hactor < HACTOR_MAX) {
+        sBoundModel[hactor] = model + 1;
+    }
+}
+
+/* the drawn Actor of a hactor (the model a character's scripts loaded): the one it bound, else by
+ * its name's model */
 static Actor *actor_of_hactor(int id) {
     static const struct {
         const char *hactor, *prefix;
@@ -540,6 +551,13 @@ static Actor *actor_of_hactor(int id) {
     const char *name = hactor_name(id);
     size_t k;
 
+    if (id >= 0 && id < HACTOR_MAX && sBoundModel[id] != 0) {
+        int m = sBoundModel[id] - 1;
+
+        if (m >= 0 && m < MAX_ACTORS && gEngine.actors[m].used) {
+            return &gEngine.actors[m];
+        }
+    }
     if (name == NULL || name[0] == 0) {
         return NULL;
     }
@@ -1761,6 +1779,7 @@ void roomseamless_reset(void) {
     memset(sLiveHold, 0, sizeof(sLiveHold));
     memset(sLiveHoldAt, 0, sizeof(sLiveHoldAt));
     memset(sForceHide, 0, sizeof(sForceHide));
+    memset(sBoundModel, 0, sizeof(sBoundModel));   /* (every behaviour says its model again as it loads) */
     memset(sTraceSkip, 0, sizeof(sTraceSkip));
     memset(sTraceLastRoom, 0xFF, sizeof(sTraceLastRoom));   /* (-1: a fresh first place) */
     for (i = 0; i < FOLLOW_MAX; i++) {

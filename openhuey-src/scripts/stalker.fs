@@ -24,13 +24,33 @@ USING: engine game-state actors messages common facts flag-names room-names path
 \ and back by her animation - the engine's, DaniellaModel_Vt3C)
 2 constant play-slot   \ (the stalker in play: his sounds in bank 7, saved)
 : figure? ( -- flag )  loaded @  my-slot @ play-slot <> and ;   \ (in slots 3..5: a scene's figure)
+\ S1: a scene's figure whose room stops being played but is still a seam neighbour of the played
+\ one is kept shown - the hide the scripts would do (`pose`'s played-here?) is skipped, as
+\ cast.fs's `drawn-here?` skips its own. The kitchen's Daniella is this: the story's stalker
+\ actor (kind daniella) loaded into the figure slot 3, so it is this behaviour that shows and
+\ hides her, not cast.fs's. The test is the layout's (seam-adjacent?), not the drawn set, so a
+\ crossing that leaves the room out of it for a tick or two does not hide her. Original mode,
+\ --flat and the title: seam-adjacent? is 0 and the room's own rule stands, as it was.
+: figure-drawn-here? ( -- flag )   \ its body's room: the played one, or a seam neighbour of it
+    self body-room room-id = if  true exit  then
+    self body-room seam-adjacent? 0<> ;
 : played-here? ( -- flag )   \ (in the room being played: the stalker in play, or a figure placed there)
     in-game @ if  played? exit  then
-    figure? self body? and if  self body-room room-id =  else  false  then ;
+    figure? self body? and if  figure-drawn-here?  else  false  then ;
+: kept-said ( -- )   \ (a figure's hide skipped said once a leave: kept 0 - not skipping now)
+    in-game @ 0=  figure? and  self body? and  if
+        figure-drawn-here?  self body-room room-id <>  and  if
+            kept @ 0= if  1 kept !  my-model @ figure-kept  then
+        else
+            0 kept !
+        then
+    then ;
 : pose ( -- )
     my-at v.x sf@ him act.x sf!  my-at v.y sf@ him act.y sf!  my-at v.z sf@ him act.z sf!
     self body-yaw him act.yaw sf!  1 him act.character l!   \ (not drawn while the world is frozen: Progress_DrawChars)
-    played-here? under-t @ 0= and unseen @ 0= and hidden @ 0= and 0<> 1 and him act.visible l! ;   \ (under the floor: Lorenzo's other class;
+    kept-said
+    played-here? under-t @ 0= and unseen @ 0= and hidden @ 0= and 0<> 1 and
+    him act.visible l! ;   \ (under the floor: Lorenzo's other class;
     \ hidden by the story: its 0x1F - the original's +0x29)
 
 \ his body set by his feet (Pursuer_ModelUpdate: his model's +0x40 and +0x4C, the engine's legs-fit -
@@ -85,12 +105,12 @@ create figure-pck 32 allot   create figure-tex 32 allot
     figure-worn @ if  exit  then
     my-kind @ figure-base dup 0= if  2drop exit  then  {: a n :}
     a n s" _200" figure-pck joined  a n figure-textures figure-tex joined  actor-load-textured {: id :}
-    0 him act.visible l!  my-model @ play-model !  id my-model !  -1 figure-worn !
+    0 him act.visible l!  my-model @ play-model !  id my-model !  id figure-model!  -1 figure-worn !
     my-motions 2@ dup if  id -rot motion-table  else  2drop  then
     0 him act.visible l!  1 him act.alive l!  id file leg-bones human-legs ;
 : wear-own ( -- )
     figure-worn @ 0= if  exit  then
-    my-model @ actor-free  play-model @ my-model !  0 figure-worn !  0 him act.visible l! ;
+    my-model @ actor-free  play-model @ my-model !  play-model @ figure-model!  0 figure-worn !  0 him act.visible l! ;
 \ what his model holds, as he is loaded and each time he comes on (Pursuer_Setup / FilesLoaded, then
 \ Character_Enable's Model_ClearDraw): Daniella's kinds one of her two things, parts 17 (+0xBA) and 31
 \ (+0xD6), her right hand's shape with it (DaniellaModel_Vt30: +0x878, +0x880); Kind23Model's (the
@@ -325,7 +345,7 @@ $1F constant doll-noise
     my-kind @ -1 cast-as  wear-own ;
 : dressed ( id addr len -- )   \ (his model loaded, its motion table by name: hidden till he comes in;
     \ he blinks, his hands posed by his motions - Pursuer_ModelUpdate's Motion_Eyes / Motion_Hands)
-    {: id a n :}  id my-model !  a n my-motions 2!  id a n motion-table  0 him act.visible l!  1 him act.alive l!
+    {: id a n :}  id my-model !  id figure-model!  a n my-motions 2!  id a n motion-table  0 him act.visible l!  1 him act.alive l!
     id file leg-bones human-legs
     file s" O_LRO" model-of? dup chaired !  id swap lorenzo-chair ;   \ (LorenzoModel: in his chair)
 : load-model-file ( addr len -- id )  2dup file!  actor-load ;
@@ -387,6 +407,13 @@ create hard-tex 32 allot
 : debilitas-of? ( kind -- flag )   \ (the kinds the Debilitas actor is loaded as)
     dup debilitas-kind =  over debilitas-6-kind = or  over debilitas-7-kind = or  swap debilitas-27-kind = or ;
 create place-at /vec allot
+variable was-room   \ (the body's room before a placement: what the owner log compares)
+: place-here ( x y z yaw -- )   \ (S1: the body takes this room; said when that gives it a new owner)
+    self body? if  self body-room  else  -1  then  was-room !
+    {: yaw :}  cells>xyz place-at vec!
+    room-id  place-at my-floor @ v-tri-placed  place-at vec@ body-place  yaw cell>f body-turn  settle
+    room-id body-room!
+    self body-room was-room @ <> if  my-model @ figure-placed  then ;
 behaviour stalking
   on stalker-load ( slot -- )  load ;
   \ the kind he is loaded as (Debilitas's: his model and his Setup by it - debilitas-dress,
@@ -396,11 +423,13 @@ behaviour stalking
       dup debilitas-dress  debilitas-setup ;
   on stalker-unload ( -- )  unload ;
   on stalker-in ( room tri -- )  held-parts  come-in ;
-  on on-triangle ( tri -- )  self body? if  room-id swap  self body-pos body-place  else  drop  then ;
+  on on-triangle ( tri -- )   \ (S1: the body takes this room - said when the owner changes, as cast.fs does)
+      self body? 0= if  drop exit  then
+      self body-room  swap  room-id swap  self body-pos body-place
+      room-id body-room!
+      self body-room <> if  my-model @ figure-placed  then ;
   on place ( x y z yaw -- )   \ (put there, facing so: where a cutscene left him; a scene's figure where the story puts it)
-      in-game @ figure? or 0= if  2drop 2drop exit  then
-      {: yaw :}  cells>xyz place-at vec!
-      room-id  place-at my-floor @ v-tri-placed  place-at vec@ body-place  yaw cell>f body-turn  settle ;
+      in-game @ figure? or 0= if  2drop 2drop exit  then  place-here ;
   on stalker-out ( -- )  go-out ;
   on write-save ( -- )   \ (saves.fs) loaded: his kind, in the game or not, his place, health and mode
       loaded @ 0=  my-slot @ play-slot <> or if  exit  then   \ (a scene's figure isn't the stalker in play)
