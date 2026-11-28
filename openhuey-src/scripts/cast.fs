@@ -363,11 +363,6 @@ create who-at /vec allot
     else
         0 kept !
     then ;
-\ S1: the body is this room's, explicitly (room-local, as body-place set it); a placement that
-\ gives it a new owner is said once - the S1 checkpoint's line on entry
-: owner-this-room ( was -- )
-    room-id body-room!
-    self body-room <> if  model @ figure-placed  then ;
 \ its model where its body is, seen in the room being played
 : pose ( -- )
     model @ 0< if  exit  then
@@ -378,6 +373,13 @@ create who-at /vec allot
     my-at v.x sf@ him act.x sf!  my-at v.y sf@ him act.y sf!  my-at v.z sf@ him act.z sf!
     yaw him act.yaw sf!
     drawn-here?  shown @ and  0<> 1 and  him act.visible l!  1 him act.character l! ;   \ (not drawn while the world is frozen)
+\ S1: the body is this room's, explicitly (room-local, as body-place set it); a placement that
+\ gives it a new owner is said once - the S1 checkpoint's line on entry - and `pose` runs here too,
+\ so the figure is shown from the tick it is placed in (no one-frame pop-in on entering)
+: owner-this-room ( was -- )
+    room-id body-room!
+    self body-room <> if  model @ figure-placed  then
+    pose ;
 \ its feet on the floor (Pursuer_ModelUpdate: the model's +0x40 by its stance's points - its kinds
 \ set none, 0 0: at its own height - and +0x4C): in the room played, on its triangle, planted but
 \ while a script walks it through blocked floor; a scene's (its director's motion) not
