@@ -211,6 +211,9 @@ int roomseamless_live_door_line(int exit, Vec3 *centre, Vec3 *normal, float *hal
  * the latter. */
 int roomseamless_on(void);
 int roomseamless_seam_between(int from, int to);
+/* S4: put a body on the triangle its seam crossing gave it: clamp x/z into that triangle and set
+ * its floor height there. 1 if it moved. */
+int roomseamless_seam_floor(void);
 /* S4 legs: the floor triangle a live body's legs are fitted to. Its current triangle while that is
  * valid; while it straddles a live doorway (its own triangle gone) the last owner-side floor it
  * stood on, so the legs stay on the room its feet are still over instead of folding off the mesh.

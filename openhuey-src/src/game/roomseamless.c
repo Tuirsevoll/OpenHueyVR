@@ -503,7 +503,14 @@ static void actor_cut(Actor *a) {
     }
     a->shadow_room = 0;   /* (the contact shadow's shares are for the room before) */
     if (a->hlegs.on) {
+        /* the body's local height can change a lot between rooms (a floor at 50 in one, 0 in the
+         * next): no easing across that. The next fit starts at the new floor and the legs are not
+         * posed from the old room's floor in between. */
         humanlegs_feet_up(&a->hlegs);
+        a->hlegs.height = a->pos.y;
+        a->hlegs.last = a->pos.y;
+        a->hlegs.fitted = 0;
+        a->hlegs.plant = -1;
     }
     if (a->legs.on) {
         doglegs_replace(&a->legs);
@@ -1879,6 +1886,15 @@ static void live_move_note(int id, const char *why, int room_before, const float
          (long)gEngine.ticks, id, name != NULL ? name : "?", why != NULL ? why : "?",
          room_before, b->room, before[0], before[1], before[2], b->pos[0], b->pos[1], b->pos[2],
          dist, b->tri);
+    /* a placement that moves the body far or into another room must not ease the legs across the
+     * old floor: start them afresh at the new body height */
+    if (dist > 2.0f || room_before != b->room) {
+        Actor *a = actor_of_hactor(id);
+
+        if (a != NULL) {
+            actor_cut(a);
+        }
+    }
 }
 
 void roomseamless_reset(void) {
@@ -2603,6 +2619,8 @@ void roomseamless_swap_after(void) {
         moved = now.owner != was->owner || vec3_len(vec3_sub(now.pos, was->pos)) > 0.001f;
         if (moved) {
             const char *why = now.id == gCamDir.player ? "the player's own crossing"
+                              : sHewieTaken && strncmp(now.name, "hewie", 5) == 0
+                                  ? "Hewie came with the handover (S4)"
                               : now.owner != was->owner
                                   ? (sCrossTo[now.id] == now.owner && sCrossTick[now.id] != 0 &&
                                      gEngine.ticks - sCrossTick[now.id] <= 2
@@ -3534,6 +3552,85 @@ static void live_body_cross_tick(Engine *e) {
             s->room = b->room;
         }
     }
+}
+
+/* the point of a triangle nearest (x, z), inside it if (x, z) is (NavMesh's x/z floor) */
+static void tri_closest_xz(const NavMesh *n, int tri, float x, float z, float *ox, float *oz) {
+    const NavTri *t;
+    float best = 1e30f, bx = x, bz = z;
+    int e, pos = 0, neg = 0;
+
+    if (n == NULL || tri < 0 || tri >= n->ntris) {
+        *ox = x;
+        *oz = z;
+        return;
+    }
+    t = &n->tris[tri];
+    for (e = 0; e < 3; e++) {
+        Vec3 a = t->v[e], b = t->v[e < 2 ? e + 1 : 0];
+        float ex = b.x - a.x, ez = b.z - a.z, len2 = ex * ex + ez * ez;
+        float u, qx, qz, dx, dz, d2;
+        float cross = ex * (z - a.z) - ez * (x - a.x);
+
+        if (cross > 0.0f) pos = 1;
+        if (cross < 0.0f) neg = 1;
+        if (len2 <= 1e-8f) {
+            qx = a.x;
+            qz = a.z;
+        } else {
+            u = ((x - a.x) * ex + (z - a.z) * ez) / len2;
+            u = u < 0.0f ? 0.0f : u > 1.0f ? 1.0f : u;
+            qx = a.x + ex * u;
+            qz = a.z + ez * u;
+        }
+        dx = qx - x;
+        dz = qz - z;
+        d2 = dx * dx + dz * dz;
+        if (d2 < best) {
+            best = d2;
+            bx = qx;
+            bz = qz;
+        }
+    }
+    if (!(pos && neg)) {   /* inside: keep the exact x/z */
+        bx = x;
+        bz = z;
+    }
+    *ox = bx;
+    *oz = bz;
+}
+
+int roomseamless_seam_floor(void) {
+    int id = hactor_self();
+    HBody *b = id >= 0 ? hactor_body(id) : NULL;
+    Actor *a = id >= 0 ? actor_of_hactor(id) : NULL;
+    NavMesh *n = &gEngine.room.nav;
+    float x, z, y;
+    float before[3];
+    int room;
+
+    if (b == NULL || !b->has || b->tri < 0 || b->tri >= n->ntris || b->room != gEngine.room.id) {
+        return 0;
+    }
+    room = b->room;
+    before[0] = b->pos[0];
+    before[1] = b->pos[1];
+    before[2] = b->pos[2];
+    tri_closest_xz(n, b->tri, b->pos[0], b->pos[2], &x, &z);
+    y = navmesh_height_on(n, b->tri, x, z);
+    if (fabsf(x - b->pos[0]) < 0.001f && fabsf(y - b->pos[1]) < 0.001f &&
+        fabsf(z - b->pos[2]) < 0.001f) {
+        return 0;
+    }
+    b->pos[0] = x;
+    b->pos[1] = y;
+    b->pos[2] = z;
+    if (a != NULL) {
+        a->pos = vec3(x, y, z);
+        actor_cut(a);   /* (its legs start at this floor, no easing from the old room) */
+    }
+    hactor_note_move(id, room, before, "seam-floor");
+    return 1;
 }
 
 int roomseamless_live_leg_tri(void) {

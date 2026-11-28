@@ -200,6 +200,11 @@ create sp-at /vec allot
 create kw-at /vec allot
 : keep-on-floor ( -- ok? )
     noclipped @ apart @ or if  true exit  then
+    seam-came @  seam-floor-t @ 0>  or if
+        seam-floor-t @ 0> if  -1 seam-floor-t +!  then
+        seam-floor! drop          \ (S4: the crossing's triangle is the floor, not a far search)
+        true exit                 \ (no room-wide keep-on-floor search after a seam crossing)
+    then
     self body-tri dup 0< if  drop true exit  then
     nav-flags self body-mask and 0= if  true exit  then
     self body-tri my-at kw-at self body-mask walkable  dup 0< if  drop false exit  then

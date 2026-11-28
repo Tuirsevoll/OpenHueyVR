@@ -227,6 +227,7 @@ state: stalker-state
   /vec field cross-at  /vec field cross-n  cell field cross-t
   cell field cross-epoch         \ the played-room epoch the crossing's line belongs to
   cell field seam-came           \ S4: the current room was reached through a live seam on foot
+  cell field seam-floor-t        \ S4: frames left to keep the converted triangle as the floor
   1 floats field cross-half
   cell field dog-trust          \ Hewie's trust as he tells it (+0xF35CC: how long he keeps a stalker busy)
   cell field in-attack          \ in what he picked from his tables (Pursuer_BehaviourAttack: its own rules till it is over)

@@ -227,11 +227,11 @@ defer to-door-on-entry ( exit -- )   ' drop is to-door-on-entry
 \ blow's hold (+0x14D0), the growl after a stumble (+0x16F5), unshaken (+0x16F7), a stop's wait (+0x1798)
 : door-passed ( -- )
     0 took !  0 by-her !  0 hold-off !  -1 cry !  0 growl-after !  0 unshaken !  0 stop-wait !
-    0 crossing !  0 cross-t !  0 cross-epoch !  0 seam-came !
+    0 crossing !  0 cross-t !  0 cross-epoch !  0 seam-came !  0 seam-floor-t !
     freeze-t @ if  0 freeze-t !  unfrozen  then ;
 : stop-at-door ( exit -- )   \ S3: his room is live and his way led out: stand on its side of the door
     {: e :}
-    0 crossing !  0 cross-t !  0 cross-epoch !  0 seam-came !
+    0 crossing !  0 cross-t !  0 cross-epoch !  0 seam-came !  0 seam-floor-t !
     e live-door-stop drop
     live-quiet? if
         room-id e room-exit-leads drop  room-id swap seam-between? 0= if
@@ -270,6 +270,7 @@ create cross-spot /vec allot
     0 crossing !
     door-passed
     -1 seam-came !
+    120 seam-floor-t !
     cross-exit-to @ came-by !
     1 door-i +!
     -1 making-for !  0 knock-t !  0 entering !  0 barging !  0 out-going !  0 wandering-out !
@@ -341,7 +342,7 @@ create cross-spot /vec allot
 : cross-start ( e room' exit' -- )
     cross-exit-to !  cross-room !  cross-exit !
     cross-room @ goal-room !
-    -1 crossing !  0 cross-t !  0 seam-came !
+    -1 crossing !  0 cross-t !  0 seam-came !  0 seam-floor-t !
     room-epoch cross-epoch !
     cross-go  s" cross-start" cross-say ;
 : live-cross-room? ( room' -- flag )
