@@ -2505,10 +2505,13 @@ int roomseamless_hewie_here(int id) {
     if (b == NULL || !b->has || b->room != sFrom) {
         return 0;
     }
-    /* S6: his owner room is drawn beside the played one: he walks over on its floor. The
-     * 40-unit placement, and the "no floor, he comes in by himself" fallback, are the pop at
-     * the doorway. A room that is not live keeps the base path. */
-    if (roomseamless_live_room(b->room)) {
+    /* S6: this handover is a live seam (sPending is set only by that path). Do not convert
+     * him onto her spot, and do not report "no floor, he comes in by himself" — that report
+     * is what sends the base come-in animation to the doorway. He keeps his place and walks. */
+    if (seam_on()) {
+        slog("live: hewie-follow reason=handover-skipped id=%d owner=ST_%03X pos=(%.2f %.2f %.2f) "
+             "(no came-too, no come-in)\n",
+             id, b->room, b->pos[0], b->pos[1], b->pos[2]);
         return 0;
     }
     dx = b->pos[0] - sFromPos.x;

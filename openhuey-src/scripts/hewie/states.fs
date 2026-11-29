@@ -563,16 +563,23 @@ create kn-at /vec allot
 defer hewie-live-fallback ( -- )
 :noname ( -- ) ; is hewie-live-fallback
 create seam-aim /vec allot
-: live-aim ( -- flag )   \ (her place, in this owner room, retargeted to the open seam's floor)
+\ Each branch leaves one flag and nothing else. A locals grab of the doorway triangle,
+\ or an `exit` from only one side of an if, left the other side a cell deeper.
+: live-aim ( -- flag )
     seam-aim her body-at vec-copy
-    her body-tri seam-aim live-door-target {: target :}
-    target 0< if  false exit  then
-    live-door-exit 0< if  false exit  then
-    live-door-open? 0= if  false exit  then
-    target his-to-tri !
-    his-to seam-aim vec-copy
-    his-at his-to heading-to his-to-yaw f!
-    true ;
+    her body-tri seam-aim live-door-target
+    dup 0< if
+        drop false
+    else live-door-exit 0< if
+        drop false
+    else live-door-open? 0= if
+        drop false
+    else
+        dup his-to-tri !
+        tri-center his-to vec!
+        his-to heading-to his-to-yaw f!
+        true
+    then then then ;
 : live-plan ( -- flag )
     live-aim 0= if  false exit  then
     his-to-tri @ his-to plan-to ;
@@ -595,7 +602,7 @@ create seam-aim /vec allot
         then
         his-path path-left? 0= if
             her body-tri his-to-tri !  his-to fiona-at vec-copy
-            his-at his-to heading-to his-to-yaw f!
+            his-to heading-to his-to-yaw f!
             his-to-tri @ his-to plan-to 0= if  exit  then
             0 his-t1 !
         then

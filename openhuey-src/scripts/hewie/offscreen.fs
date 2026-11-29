@@ -26,14 +26,25 @@ defer when-idle ( -- )   ' noop is when-idle     \ Hewie_WhenIdle (hewie.mind)
 
 \ a live seam out of his owner room: both rooms are drawn and the exit is one side of a seam.
 \ Original mode and a door that is not a seam are false, so the base off-screen path stays.
+\ Every branch leaves one flag (a second locals block here used to leave the exit on the stack).
 : live-seam-exit? ( e -- flag )
     {: e :}
-    seamless-on? 0= if  false exit  then
-    e 0< if  false exit  then
-    his-room room-live? 0= if  false exit  then
-    his-room e room-exit-leads drop {: target :}
-    target 0< if  false exit  then
-    target room-live?  his-room target seam-between?  and ;
+    seamless-on? 0= if
+        false
+    else e 0< if
+        false
+    else his-room room-live? 0= if
+        false
+    else
+        his-room e room-exit-leads drop
+        dup 0< if
+            drop false
+        else dup room-live? 0= if
+            drop false
+        else
+            his-room swap seam-between?
+        then then
+    then then then ;
 \ Hewie_ThroughExit: into the room beyond exit `exit` of his (out of play there); -1 none
 : through-exit ( exit -- 0 | -1 )
     dup live-seam-exit? if  drop -1 exit  then   \ (S6: a live seam is walked, never this room change)
@@ -165,10 +176,9 @@ defer live-follow-to-her ( -- )   ' noop is live-follow-to-her   \ (S6: the owne
     \ (a script that has him lets go first - Hewie_FullStop, vtable +0x90 - so he decides to follow her;
     \ before 0.2.42 he stayed held, and as the script let go his default wiped the decision: left behind)
     his-busy @ if  0 his-busy !  0 his-was-busy !  full-stop  then
-    \ (S6: a live seam is his own walk. No away, no hidden triangle, no come-in. A stay keeps him
-    \ where she left him, still shown; a fight keeps the base "wait off to the side" without the
-    \ off-screen hide. Anything else starts the follow.)
-    his-room room-live?  e live-seam-exit?  and if
+    \ (S6: seam-handover? is true for this leave, before the room swaps. That is the gate: the
+    \ neighbour does not have to be in the live set yet. No away, no hidden triangle, no come-in.)
+    seam-handover?  e live-seam-exit?  or if
         0 away!  0 his-hide !
         ordered-stay? if  s" follow reason=stay" live-hewie  exit  then
         at-stalker? if

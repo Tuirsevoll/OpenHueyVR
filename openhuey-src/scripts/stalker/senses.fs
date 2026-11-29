@@ -87,11 +87,21 @@ create round-pt /vec allot
         target i room-exit-leads {: r2 e2 :}
         r2 room-id = if  e2 door-open? if  true unloop exit  then  then
     loop  false ;
+\ seam-between? consumes both rooms, so the room door-open-to? needs is kept beside it.
 : live-seam-to? ( room -- flag )
-    dup live-seam-open? if  drop true exit  then
-    dup room-live? 0= if  drop false exit  then
-    room-id room-live? 0= if  drop false exit  then
-    room-id swap seam-between? if  door-open-to?  else  false  then ;
+    dup live-seam-open? if
+        drop true
+    else dup room-live? 0= if
+        drop false
+    else room-id room-live? 0= if
+        drop false
+    else
+        dup room-id swap seam-between? if
+            door-open-to?
+        else
+            drop false
+        then
+    then then then ;
 : fiona-live-detect? ( -- flag )   \ (S5: idle/patrol notice through the open seam)
     live-detect-on @ 0= if  false exit  then
     stalkers-blind state-flag? if  false exit  then
