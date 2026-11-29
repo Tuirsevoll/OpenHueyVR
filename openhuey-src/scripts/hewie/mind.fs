@@ -29,14 +29,18 @@ USING: engine actors common facts paths vectors messages hewie-names hewie.state
 
 \ ---- Hewie_Upkeep: his timers, health and mood each frame ----
 : upkeep ( -- )
-    his-room room-id <> if
-        his-room room-live? hewie-live-follow @ and if
-            0 away!  1 hewie-live !
-        else
-            hewie-live @ if  s" fallback" live-hewie  0 hewie-live !  then
-            1 away!
+    \ (played-room, not room-id: inside his owner context room-id is his room, and that used to
+    \ look like he had caught up with her and clear the live follow)
+    his-room played-room <> if
+        his-room room-live?  hewie-live-follow @  and if
+            0 away!  0 his-hide !  1 hewie-live !
+        else  his-room room-live? 0= if
+            hewie-live @  hewie-live-follow @  or  his-away @ 0=  or if
+                hewie-live-fallback
+            else  1 away!  then
+        else  1 away!  then
         then
-    else  0 hewie-live !  0 away!  0 his-hide !
+    else  0 hewie-live !  0 hewie-live-follow !  0 away!  0 his-hide !
     then
     his-cooldown @ if  -1 his-cooldown +!  then
     his-cond @ down-cond <>  his-hp @ 0<> and  his-hp @ 100 < and if   \ (a point of health back every 300 frames)
@@ -224,8 +228,14 @@ USING: engine actors common facts paths vectors messages hewie-names hewie.state
     his-cond @ down-cond = if  down-stays-down exit  then
     his-yelp @ 0> his-action @ yelp-anim-act <> and if  yelp-anim-act 0 want  exit  then
     first-door case   \ (in a door's way: Hewie_FirstDoor)
-        0 of  his-action @ squeeze-out-act <> if  squeeze-out-act 0 want  then  exit  endof
-        1 of  his-action @ dup walk-out-act <> swap squeeze-out-act <> and if  walk-out-act 0 want  then  exit  endof
+        0 of
+            his-exit @ live-seam-exit? if  exit  then   \ (S6: a live seam is his path, not a squeeze)
+            his-action @ squeeze-out-act <> if  squeeze-out-act 0 want  then  exit
+        endof
+        1 of
+            his-exit @ live-seam-exit? if  exit  then   \ (S6: walk-out would through-exit him)
+            his-action @ dup walk-out-act <> swap squeeze-out-act <> and if  walk-out-act 0 want  then  exit
+        endof
     endcase
     his-cmd @ 0= his-cmd @ nothing-breaks-in and or if  exit  then
     her-with? if
@@ -600,16 +610,25 @@ $1F constant bite-bone   \ (his head: where his bite is)
     his-yaw his-yaw-was f!  his-action @ his-last-action !  his-alert @ his-alert-was !
     0 his-smells !  move-sub  show-him  pet-hands  tell-doing ;
 
-: owner-tick ( -- )   \ (S6: his owner room live beside the played one: his own floor's frame)
-    his-room room-id = if  frame  his-away @ 0= if  1 him-model act.visible l!  then  exit  then
-    his-room room-live? hewie-live-follow @ and if
+\ (S6: the room he was walking in has gone. The base off-screen route, so he is not left
+\ shown in a room nothing draws.)
+: live-fallback ( -- )
+    s" fallback reason=room-freed" live-hewie
+    0 hewie-live-follow !  0 hewie-live !
+    0 his-hide !  0 his-at-door !  -1 his-yelp !
+    1 away!
+    to-her-room-act 0 want ;
+' live-fallback is hewie-live-fallback
+: owner-tick ( -- )   \ (S6: a live follow ticks on his own floor; anything else is the base frame)
+    his-room played-room = if  frame  his-away @ 0= if  1 him-model act.visible l!  then  exit  then
+    his-room room-live?  hewie-live-follow @  and if
         his-room live-ctx-enter if
             frame
             his-away @ 0= if  1 him-model act.visible l!  then
             live-ctx-leave
         else
-            hewie-live @ 0= if  s" fallback" live-hewie  then
-            1 away!  0 hewie-live !
+            hewie-live-fallback
+            frame
         then
     else
         frame

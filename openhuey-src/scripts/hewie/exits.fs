@@ -201,4 +201,6 @@ create sq-at /vec allot   create door-at /vec allot
     his-exit @ at-door? 0= if  to-default  then ;
 : squeeze ( -- )  free-mode his-mode !  90 his-t1 !  0 his-cmd !  ['] st-squeeze behave ;
 \ (walk-out-act: already on the exit's own area, he is through it - the original walks the step there first)
-: walk-out ( -- )  his-exit @ through-exit drop  to-default ;
+: walk-out ( -- )
+    his-exit @ live-seam-exit? if  exit  then   \ (S6: the seam follow is already walking him through)
+    his-exit @ through-exit drop  to-default ;

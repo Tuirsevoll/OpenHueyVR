@@ -67,7 +67,7 @@ create reactions  300 , 1 ,  300 , 1 ,  300 , 1 ,  750 , 1 ,  150 , 1 ,  1500 , 
     dup if  by-chance  then ;
 \ Hewie_ActOnCommand: true if he took it up
 : act-on-command ( code -- flag )
-    dup live-follow-call? if  drop  live-follow-start  s" call" live-hewie  true exit  then
+    dup live-follow-call? if  drop  s" call reason=come" live-hewie  live-follow-start  true exit  then
     his-away @ if  act-away exit  then
     case
         stay-cmd of  heard-her-act sit-then-stay-act want  obeys  true  endof

@@ -146,7 +146,6 @@ variable pair-i  variable chase-kind
     t-fail ;
 \ ---- what a chase must have been ----
 : judge ( door? -- )
-    1 #tests +!
     if
         x-frame @ 0< if  s" S4: he never got through the doorway"  chase-fail  exit  then
         x-room1 @ x-room0 @ = if  s" S4: his owner room did not change"  chase-fail  then
@@ -164,7 +163,7 @@ variable pair-i  variable chase-kind
 \ one in which both are in X and she goes through into Y with him after her; and one with no door
 : wait-room ( room frames -- )
     {: r n :}  n 0 do  room-id r = if  unloop exit  then  1 run-frames  loop ;
-\ she goes through exit e into room : of her own accord if its door stood open as she came, else asked to
+\ she goes through exit e into room r of her own accord if its door stood open as she came, else asked to
 : go-through ( exit room -- )
     {: e r :}
     e -10e inside-of drop  spot vec@ face-deg f@ tp-facing   \ (just past the opening, as tp-exit puts her)
@@ -172,6 +171,7 @@ variable pair-i  variable chase-kind
     room-id r = 0= if  e seamless-go drop  r 150 wait-room  then ;
 : chase-beyond ( X eX Y eY -- )   \ (she stands in Y, 45 in; he starts in X, 35 in)
     {: x ex y ey :}
+    1 #tests +!
     0 chase-kind !
     ey place-her 0= if  s" S4: no floor to put her on"  t-fail  exit  then
     10 run-frames
@@ -180,6 +180,7 @@ variable pair-i  variable chase-kind
     1800 true watch  true judge ;
 : chase-leaves ( X eX Y eY -- )   \ (both in X, she by the doorway; she leaves through it as he comes)
     {: x ex y ey :}
+    1 #tests +!
     1 chase-kind !  ey x go-through  3 run-frames     \ (played: X)
     ex 12e find-spot 0= if  s" S4: no floor to put her on"  t-fail  exit  then   \ (not the exit's own area: ST_019's hole is offered there, and the stalkers stay)
     spot vec@ face-deg f@ tp-facing  10 run-frames
@@ -190,6 +191,7 @@ variable pair-i  variable chase-kind
     1800 true watch  true judge ;
 : chase-nodoor ( X eX Y eY -- )   \ (the same room, no doorway between them)
     {: x ex y ey :}
+    1 #tests +!
     2 chase-kind !
     ey place-her 0= if  s" S4: no floor to put her on"  t-fail  exit  then
     10 run-frames
@@ -235,6 +237,8 @@ variable pair-i  variable chase-kind
 : smoke ( -- )
     castle-1f-15 2 castle-1f-16 0 2 doorway
     castle-1f-15 0 castle-1f-17 1 2 doorway ;
+testing the seamless layer is on, so the chases below are counted
+T{ seamless-on? -> -1 }T
 testing chases through the seam doorways of ST_019 with ST_01A and ST_01B
 smoke
 full-suite

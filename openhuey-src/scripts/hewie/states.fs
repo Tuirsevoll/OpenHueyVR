@@ -559,37 +559,61 @@ create kn-at /vec allot
         then
     then ;
 \ Hewie_StateSetOff: once standing, the way planned (no way: the default action)
-: live-target-to-her ( -- flag )   \ (S6: his owner-side point through the open seam)
-    her body-tri her body-at live-door-target {: target :}
-    target 0< live-door-exit 0< or if  false exit  then
+\ (S6: the room he was kept in has been freed. mind.fs fills this in; until then he just stands.)
+defer hewie-live-fallback ( -- )
+:noname ( -- ) ; is hewie-live-fallback
+create seam-aim /vec allot
+: live-aim ( -- flag )   \ (her place, in this owner room, retargeted to the open seam's floor)
+    seam-aim her body-at vec-copy
+    her body-tri seam-aim live-door-target {: target :}
+    target 0< if  false exit  then
+    live-door-exit 0< if  false exit  then
+    live-door-open? 0= if  false exit  then
     target his-to-tri !
-    target tri-center his-to vec!
+    his-to seam-aim vec-copy
     his-at his-to heading-to his-to-yaw f!
     true ;
-: live-door-go ( -- )   \ (S6: step on the owner floor to the opening, then through its plane)
-    live-door-exit dup 0< if  drop exit  then
-    live-door-line 0= if  fdrop fdrop fdrop fdrop fdrop fdrop  exit  then
-    {: F: cx cy cz nx nz half :}
-    his-at v.x sf@ cx f- fdup f*  his-at v.z sf@ cz f- fdup f*  f+ fsqrt {: F: d :}
-    d 2e f> if
-        cx his-at v.x sf@ f- d f/ 1.6e f*  his-at v.x sf@ f+
-        cy
-        cz his-at v.z sf@ f- d f/ 1.6e f*  his-at v.z sf@ f+
-    else
-        cx nx 2e f* f+  cy  cz nz 2e f* f+
-    then  his-place
-    walk-pose keep-pose ;
+: live-plan ( -- flag )
+    live-aim 0= if  false exit  then
+    his-to-tri @ his-to plan-to ;
+\ one stride along the planned way, never more than 1.6, and at least 0.8 once a walk is playing
+\ so a frame with no root motion does not leave him standing in the doorway
+: live-stride-step ( -- )
+    his-path path-left? 0= if  exit  then
+    stride-len 0.8e fmax 1.6e fmin ahead@ his-path path-i!
+    ahead heading-to his-yaw!
+    ahead vec@ his-place
+    walk-pose keep-pose
+    1 his-no-root ! ;
 : st-live-follow ( -- )
-    her-with? if  0 away!  0 his-hide !  to-default exit  then
-    live-target-to-her 0= if  to-default exit  then
-    live-door-go ;
-: live-follow-start ( -- )   \ (S6: from a live owner room, follow her on foot to the seam)
+    0 away!  0 his-hide !
+    \ (her real room, not the live-context proxy: the proxy puts her in this room whenever she
+    \ can be converted, which would cancel the follow the moment it started)
+    her active?  her body-room-real his-room =  and if
+        his-at fiona-at vec-dist 12e f< if
+            his-path path-clear  0 hewie-live-follow !  to-default  exit
+        then
+        his-path path-left? 0= if
+            her body-tri his-to-tri !  his-to fiona-at vec-copy
+            his-at his-to heading-to his-to-yaw f!
+            his-to-tri @ his-to plan-to 0= if  exit  then
+            0 his-t1 !
+        then
+        live-stride-step  exit
+    then
+    his-room room-live? 0= if  hewie-live-fallback  exit  then
+    his-path path-left? 0= if
+        live-plan 0= if  exit  then
+        0 his-t1 !
+    then
+    live-stride-step ;
+: live-follow-start ( -- )   \ (S6: from a live owner room, path on its floor to the open seam)
     0 his-hide !  0 his-at-door !  0 his-2b !  0 his-2d !  -1 his-yelp !
-    0 away!  free-mode his-mode !  go-there-act his-action !
+    0 away!  0 his-cmd !  0 his-pending !
+    free-mode his-mode !  go-there-act his-action !
     his-path path-clear  -1 his-to-tri !
     0 his-t1 !  0 his-t2 !  his-yaw his-heading f!
     1 hewie-live-follow !  1 live-hewie-cross
-    s" follow" live-hewie
     ['] st-live-follow behave ;
 
 : st-set-off ( -- )

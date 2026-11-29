@@ -24,8 +24,19 @@ defer when-idle ( -- )   ' noop is when-idle     \ Hewie_WhenIdle (hewie.mind)
 : door-usable? ( door -- flag )   \ (open or a doorway, not locked - nor against him: Progress_ExitPassable, slot 1)
     dup door-open?  swap hewie-kind doors:locked-against? 0= and ;
 
+\ a live seam out of his owner room: both rooms are drawn and the exit is one side of a seam.
+\ Original mode and a door that is not a seam are false, so the base off-screen path stays.
+: live-seam-exit? ( e -- flag )
+    {: e :}
+    seamless-on? 0= if  false exit  then
+    e 0< if  false exit  then
+    his-room room-live? 0= if  false exit  then
+    his-room e room-exit-leads drop {: target :}
+    target 0< if  false exit  then
+    target room-live?  his-room target seam-between?  and ;
 \ Hewie_ThroughExit: into the room beyond exit `exit` of his (out of play there); -1 none
 : through-exit ( exit -- 0 | -1 )
+    dup live-seam-exit? if  drop -1 exit  then   \ (S6: a live seam is walked, never this room change)
     his-room swap room-exit-leads  over 0< if  2drop -1 exit  then
     2dup 0 exit-way his-way !   \ (the half its exit opens onto)
     his-door !  body-room!  -1 body-tri!  0 his-at-door !  travelling-sub his-sub !  1 away!  0 ;
@@ -41,6 +52,7 @@ create in-at /vec allot  create out-at /vec allot
 \ come into the room being played: in the doorway of the door he made for, facing out of it
 \ (as the original), walking
 : come-in ( -- )
+    his-room room-live?  hewie-live-follow @  and if  exit  then   \ (S6: no doorway pop, no trot-in)
     his-door @ 1 exit-spot drop in-at vec!
     his-door @ 0 exit-spot drop out-at vec!
     in-at vec@ his-place  in-at out-at vec-heading his-yaw!
@@ -84,7 +96,7 @@ create step-at /vec allot
     \ before 0.2.42 it let him down, and he went another way or none)
     his-route-door @ door-usable? 0= if  his-route-door @ avoid-door  lost-way exit  then   \ it let him down
     0 his-at-door !
-    his-door @ through-exit drop
+    his-door @ through-exit 0<> if  exit  then   \ (a live seam refused: he stays and walks it)
     his-room room-id = if  come-in exit  then
     his-route-door @ his-room door-tri s>f his-left f!  ['] st-between behave ;
 
@@ -141,28 +153,31 @@ create ex-at /vec allot
     over sit-then-stay-act = or  over lie-then-stay-act = or  over stand-then-stay-act = or
     swap drop ;
 defer live-follow-to-her ( -- )   ' noop is live-follow-to-her   \ (S6: the owner room walks him over)
-: live-follow-exit? ( e -- flag )
-    hewie-live-on @ 0= if  drop false exit  then
-    dup his-room swap room-exit-leads drop {: target :}
-    target room-live? ;
-: live-follow-call? ( code -- flag )   \ (S6: come / come back / help called from a live neighbour)
-    hewie-live-on @ 0= if  drop false exit  then
-    dup come-cmd = over come-back-cmd = or over help-cmd = or
-    0= if  drop false exit  then  drop
-    his-room played-room <>  his-room room-live?  and ;
+: live-follow-call? ( code -- flag )   \ (S6: come / come back / help, from a live neighbour, through a seam)
+    dup come-cmd = over come-back-cmd = or over help-cmd = or 0= if  drop false exit  then  drop
+    seamless-on? 0= if  false exit  then
+    his-room played-room = if  false exit  then
+    his-room room-live? 0= if  false exit  then
+    his-room her body-room-real seam-between? ;
 : fiona-left ( exit -- )
     {: e :}
     live-fiona-left
     \ (a script that has him lets go first - Hewie_FullStop, vtable +0x90 - so he decides to follow her;
     \ before 0.2.42 he stayed held, and as the script let go his default wiped the decision: left behind)
     his-busy @ if  0 his-busy !  0 his-was-busy !  full-stop  then
-    his-room room-live? if
-        e live-follow-exit? if
-            1 live-hewie-cross
-            s" follow" live-hewie
-            live-follow-to-her
-            exit
+    \ (S6: a live seam is his own walk. No away, no hidden triangle, no come-in. A stay keeps him
+    \ where she left him, still shown; a fight keeps the base "wait off to the side" without the
+    \ off-screen hide. Anything else starts the follow.)
+    his-room room-live?  e live-seam-exit?  and if
+        0 away!  0 his-hide !
+        ordered-stay? if  s" follow reason=stay" live-hewie  exit  then
+        at-stalker? if
+            s" follow reason=stalker" live-hewie
+            his-action @ his-attack-was !  after-attack-act 0 want  exit
         then
+        s" follow reason=fiona-left" live-hewie
+        live-follow-to-her
+        exit
     then
     his-room room-id <> if  exit  then
     e
@@ -197,6 +212,7 @@ defer live-follow-to-her ( -- )   ' noop is live-follow-to-her   \ (S6: the owne
 : after-arriving ( -- )   \ (down, knocked down; hit by her lately, away from her; else himself)
     his-cond @ down-cond = if  knocked-down-act  else  his-hit-t @ if  away-from-her-act  else  choose-act  then  then  0 want ;
 : come-through ( -- )   \ (through-act: at the exit she came in by, on its half)
+    his-room room-live?  hewie-live-follow @  and if  exit  then
     0 his-alert !  0 his-scuffled !
     his-door @ 2 exit-spot 0< if  fdrop fdrop fdrop fiona-at vec@  then  his-place
     room-id his-door @ 0 exit-way his-way !
@@ -246,6 +262,7 @@ defer live-follow-to-her ( -- )   ' noop is live-follow-to-her   \ (S6: the owne
     his-tri his-at his-at 0 v-walk his-tri = if  his-at vec@  else  his-tri tri-center  then  his-place  true ;   \ (on it: walked to itself there)
 : arrive ( -- arrived? )
     {: | placed held own-anim :}
+    his-room room-live?  hewie-live-follow @  and if  false exit  then
     his-action @ through-act = if  come-through  true exit  then
     his-room room-id <> if  false exit  then
     his-action @ dup choose-act = over to-her-room-act story-anim-act within or  over knocked-down-act = or  swap hidden-act = or

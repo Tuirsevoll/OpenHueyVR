@@ -173,7 +173,7 @@ state: hewie-state
 end-state
 variable hewie-live         \ S6: his owner room was live through his frame (fallback log)
 variable hewie-live-follow  \ S6: a live follow/call is active (not the base off-screen path)
-variable hewie-live-on      \ S6: the live follow feature is armed (join-fiona arms it)
+variable hewie-live-on      \ kept so older tests can still store it; the live path no longer reads it
 
 \ what may break in on an action (his-cmd's bits; the top bit: nothing does, whatever the rest)
 1 constant on-obeying       \ he obeys her again (pleased, or his waiting over): he chooses afresh
