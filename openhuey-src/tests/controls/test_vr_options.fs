@@ -10,8 +10,12 @@ T{ vr-settings vr.turn-snap l@  vr-settings vr.snap-degrees sf@ f>s -> 0 45 }T
 T{ vr-settings vr.comfort l@  vr-settings vr.comfort-strength sf@ 1000e f* fround f>s -> 0 500 }T
 T{ vr-settings vr.teleport l@  vr-settings vr.seated l@  vr-settings vr.left-handed l@ -> 0 0 0 }T
 T{ vr-settings vr.calibrate-start l@ -> 1 }T
-testing the microphone and subtitles: PTT, the subtitles off until the page asks
-T{ vr-settings vr.whisper-open l@  vr-settings vr.whisper-debug l@ -> 0 0 }T
+testing the microphone and subtitles: PTT, the subtitles off until the page asks, Auto for the device
+T{ vr-settings vr.whisper-open l@  vr-settings vr.whisper-debug l@  voice-mic@ nip -> 0 0 0 }T
+s" Frame Mic" voice-mic!
+T{ voice-mic@ s" Frame Mic" compare -> 0 }T
+vr-defaults
+T{ voice-mic@ nip -> 0 }T
 testing the body's first-person head: hidden in her own view until the page turns it off
 T{ vr-settings vr.body-fp-head l@ -> 1 }T
 testing the VR body's camera seat: 6 cm behind her eyes, 1 cm above them
@@ -172,6 +176,10 @@ key: X tap
 T{ vr-settings vr.whisper-debug l@ -> 2 }T
 key: X tap
 T{ vr-settings vr.whisper-debug l@ -> 0 }T
+testing the microphone row: no device is connected in this run, so it stays Auto
+key: Down tap
+key: Right tap
+T{ voice-mic@ nip  voice-mic-label nip -> 0 4 }T
 testing the triangle is back on the main page, at Hewie
 key: V tap
 T{ stage@ -> 2 }T

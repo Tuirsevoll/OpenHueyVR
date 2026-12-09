@@ -29,6 +29,7 @@ rest single floats (`sf@ sf!`).
 | `vr.left-handed` | the sticks, face buttons and triggers swapped between the hands (the pause button stays on the left) | 0 |
 | `vr.whisper-open` | the microphone: 0 B holds it (PTT), 1 open mic | 0 |
 | `vr.whisper-debug` | the speech subtitles: 0 off, 1 the command alone, 2 the command and the words heard | 0 |
+| (Microphone) | which capture device: Auto, or one friendly name (`voice-mic@` / `voice-mic!`). Empty is Auto. A missing device is Auto until it is plugged back in | Auto |
 | `vr.calibrate-start` | the start-up height calibration (a first run, or asked for) | 1 |
 | `vr.cutscene-first-person` | an in-game scene watched from her eyes | 0 |
 | `vr.eye-height` | her eyes above the floor, metres (what a calibration measured) | 1.6 |
@@ -94,7 +95,8 @@ in, reachable without a keyboard:
   the triangle goes back to the main page; on the main page it leaves the menu. **Comfort Options**:
   Turning (Smooth, Snap 45, Snap 90), Comfort Vignette (Off, Low, Med, High), Locomotion
   (Continuous, Teleport Fixed, Teleport Dynamic) and Seated Mode (Off, On). **Hewie**: Whisper (PTT,
-  Open Mic) and Whisper Subtitles (Off, On, Debug). **VR Enhancements** (3D Audio, Hiding Spot Door Transparency, Held Item Debug Axes, Body: Hide Head in
+  Open Mic), Whisper Subtitles (Off, On, Debug) and Microphone (Auto, or one of the capture devices
+  Windows has active; the list follows plugs, and a device that is not there falls back to Auto). **VR Enhancements** (3D Audio, Hiding Spot Door Transparency, Held Item Debug Axes, Body: Hide Head in
 First Person, **Body: Camera Back** and **Body: Camera Height** - the camera's seat inside her head,
 0.01 m a step, 0..0.12 m back and -0.05..0.05 m up): 3D Audio (Off, On),
   Hiding Spot Door Transparency (Off, On), Held Item Debug Axes (Off, On) and Body: Hide Head in
@@ -316,15 +318,21 @@ origin together), **seated play** (`vr.seated`), **teleporting**
 until something stops it, facing the way it went, a glow for the landing), **left-handed play**
 (`vr.left-handed`: the sticks, face buttons and triggers over, the hands and the pause button as they
 are), **the microphone's mode** (`vr.whisper-open`:
-PTT, Open Mic) and **its subtitles** (`vr.whisper-debug`: Off, On, Debug - Off none; On the command
-Hewie heard, capitalised and with an exclamation mark, and nothing when the words made no command;
+PTT, Open Mic), **which microphone** (Auto, or a device by its friendly name) and **its subtitles**
+(`vr.whisper-debug`: Off, On, Debug - Off none; On the command
+Hewie heard, capitalised and with an exclamation mark, and nothing when the words made no command,
+or `didn't catch that` when the clip was silence or Whisper returned nothing usable;
 Debug the command and the words Whisper heard in brackets, or `UNRECOGNISED:` and the words, in the
 message window's panel at the bottom of the screen - never over the title's menus or a cutscene,
-whose subtitles are the scene's own), and **the VR options page**
+whose subtitles are the scene's own). Auto listens to every active capture device: push-to-talk
+sends the hold from the one with the most speech, and the open mic stays with the first that rose
+above its own noise. A saved name that is not connected is Auto until it returns. With
+`OPENHUEY_VR_LOG=1` each device is logged as it appears (`voice: capture "…"`) and each phrase
+names the device it came from. And **the VR options page**
 (`scripts/subscreen/vr.fs`, six rows on the main page and four sub menus): the title's `VR OPTIONS`
 row and, in a game, the sub screen's page after the options - both worked with the controllers, the
 sub screen's arrows read from the VR stick in a headset. Its sub menus are Comfort Options (the
-turning, the vignette, Locomotion and seated play), Hewie (the microphone and its subtitles), VR
+turning, the vignette, Locomotion and seated play), Hewie (the microphone, which device, and its subtitles), VR
 Enhancements (the 3D audio and the hiding spot's door) and Panic Effects: the panic's **Preset**
 (Full, Reduced, Minimal; Custom shown, never stepped to) and, below it, the seven individual
 settings in the status screen's own look (grey/darkening tint, heartbeat smear, zoom blur, negative
