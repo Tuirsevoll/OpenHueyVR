@@ -10,7 +10,7 @@ IN: subscreen.vr
 USING: engine ps2-screen subscreen.state subscreen.art subscreen.input vr-options ;
 
 \ the items a row can be (which page shows it is below)
-enum: vr-row  vr-turn vr-hand vr-comfort vr-teleport vr-cal vr-seated vr-whisper vr-whisper-debug vr-audio3d vr-hide-door vr-item-prop-debug vr-fp-head vr-cam-back vr-cam-up
+enum: vr-row  vr-turn vr-hand vr-comfort vr-teleport vr-cal vr-seated vr-whisper vr-whisper-debug vr-whisper-mic vr-audio3d vr-hide-door vr-item-prop-debug vr-fp-head vr-cam-back vr-cam-up
               vr-comfort-open vr-hewie-open vr-enhance-open vr-panic-open vr-panic-preset
               vr-panic-tint vr-panic-smear vr-panic-zoom vr-panic-negative vr-panic-shake vr-panic-stumbles vr-panic-haptics ;
 
@@ -24,7 +24,7 @@ variable vr-return-at  0 vr-return-at !
 \ the rows each page shows
 create main-rows     vr-cal , vr-hand , vr-comfort-open , vr-hewie-open , vr-enhance-open , vr-panic-open ,
 create comfort-rows  vr-turn , vr-comfort , vr-teleport , vr-seated ,
-create hewie-rows    vr-whisper , vr-whisper-debug ,
+create hewie-rows    vr-whisper , vr-whisper-debug , vr-whisper-mic ,
 create enhance-rows  vr-audio3d , vr-hide-door , vr-item-prop-debug , vr-fp-head , vr-cam-back , vr-cam-up ,
 create panic-rows    vr-panic-preset , vr-panic-tint , vr-panic-smear , vr-panic-zoom ,
                      vr-panic-negative , vr-panic-shake , vr-panic-stumbles , vr-panic-haptics ,
@@ -39,7 +39,7 @@ create panic-rows    vr-panic-preset , vr-panic-tint , vr-panic-smear , vr-panic
 : page-row-n ( -- n )
     vr-page @ case
         vp-comfort of  4  endof
-        vp-hewie of    2  endof
+        vp-hewie of    3  endof
         vp-enhance of  6  endof
         vp-panic of    8  endof
         >r 6 r>
@@ -81,6 +81,7 @@ create panic-rows    vr-panic-preset , vr-panic-tint , vr-panic-smear , vr-panic
 : comfort$ ( -- addr len )  comfort-level case 0 of s" Off" endof 1 of s" Low" endof 2 of s" Med" endof >r s" High" r> endcase ;
 : teleport$ ( -- addr len )  teleport-level case 0 of s" Continuous" endof 1 of s" Teleport Fixed" endof >r s" Teleport Dynamic" r> endcase ;
 : whisper$ ( -- addr len )  vr-settings vr.whisper-open l@ if  s" Open Mic"  else  s" PTT"  then ;
+: mic$ ( -- addr len )  voice-mic-label dup 22 > if  drop 22  then ;
 : subtitles-level ( -- n )  vr-settings vr.whisper-debug l@ 0 max 2 min ;
 : subtitles$ ( -- addr len )
     subtitles-level case 0 of s" Off" endof 1 of s" On" endof >r s" Debug" r> endcase ;
@@ -100,6 +101,7 @@ create panic-rows    vr-panic-preset , vr-panic-tint , vr-panic-smear , vr-panic
           vr-seated of  s" Seated Mode"  endof
           vr-whisper of  s" Whisper"  endof
           vr-whisper-debug of  s" Whisper Subtitles"  endof
+          vr-whisper-mic of  s" Microphone"  endof
           vr-audio3d of  s" 3D Audio"  endof
           vr-hide-door of  s" Hiding Spot Door Transparency"  endof
           vr-item-prop-debug of  s" Held Item Debug Axes"  endof
@@ -131,6 +133,7 @@ create panic-rows    vr-panic-preset , vr-panic-tint , vr-panic-smear , vr-panic
         vr-seated of  vr-settings vr.seated l@ on-off$  endof
         vr-whisper of  whisper$  endof
         vr-whisper-debug of  subtitles$  endof
+        vr-whisper-mic of  mic$  endof
         vr-audio3d of  vr-settings vr.audio3d l@ on-off$  endof
         vr-hide-door of  vr-settings vr.hide-door l@ on-off$  endof
         vr-item-prop-debug of  vr-settings vr.item-prop-debug l@ on-off$  endof
@@ -183,6 +186,9 @@ variable vr-step
             se-decide  save-vr-options endof
         vr-whisper-debug of
             subtitles-level vr-step @ + 3 + 3 mod vr-settings vr.whisper-debug l!
+            se-decide  save-vr-options endof
+        vr-whisper-mic of
+            vr-step @ voice-mic-step
             se-decide  save-vr-options endof
         vr-audio3d of
             vr-settings vr.audio3d l@ 0= 1 and vr-settings vr.audio3d l!

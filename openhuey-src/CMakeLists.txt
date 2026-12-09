@@ -229,6 +229,14 @@ set_tests_properties(texbank_check PROPERTIES SKIP_RETURN_CODE 77)
 add_executable(exe-check tests/exe_check.c src/data/exe.c)
 add_test(NAME exe_check COMMAND exe-check)
 
+# Whisper's device choice and the silence guard, fed fake buffers. No microphone is opened.
+add_executable(voice-check tests/voice_check.c src/platform/voice.c)
+target_compile_definitions(voice-check PRIVATE VOICE_CHECK)
+if(NOT WIN32)
+    target_link_libraries(voice-check PRIVATE m)
+endif()
+add_test(NAME voice_check COMMAND voice-check)
+
 # the sample mod, turned on: tests/mods/*.fs (not test_*.fs - the rest run without mods)
 add_test(NAME mods_room_tally COMMAND hga --mod "${CMAKE_CURRENT_SOURCE_DIR}/examples/mods/room-tally"
     --test "${CMAKE_CURRENT_SOURCE_DIR}/tests/mods/room-tally.fs")

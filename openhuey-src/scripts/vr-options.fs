@@ -30,6 +30,7 @@ PRIVATE>
     0 vr-settings vr.left-handed l!                \ (the microphone and its transcript: vr.h VrOptions)
     0 vr-settings vr.whisper-open l!               \ (B holds it, as the game had it)
     0 vr-settings vr.whisper-debug l!              \ (the subtitles off: the page steps Off, On, Debug)
+    0 0 voice-mic!                                 \ (Auto: whichever microphone was spoken into)
     1 vr-settings vr.calibrate-start l!
     0 vr-settings vr.cutscene-first-person l!
     0.13e vr-settings vr.crouch-deadzone sf!   \ (a drop below 13% of standing height: no crouch)
@@ -54,6 +55,12 @@ PRIVATE>
     0.06e vr-settings vr.cam-back sf!      \ (the camera 6 cm behind her eyes, in her head: vrbody.c
     0.01e vr-settings vr.cam-up sf! ;      \  EYE_BACK_M/EYE_UP_M; a touch higher)
 
+\ the chosen microphone, when it is not Auto (a " in the name is not kept: voice-mic! drops it)
+: save-mic ( -- )
+    voice-mic@ dup 0= if 2drop exit then
+    [char] s emit [char] " emit space
+    type [char] " emit ."  voice-mic!" cr ;
+
 \ the options written out as Forth, read back at start-up (each line runs)
 : save-vr-options ( -- )
     testing? if  exit  then
@@ -72,6 +79,7 @@ PRIVATE>
     vr-settings vr.left-handed l@ n>s type           ."  vr-settings vr.left-handed l!" cr
     vr-settings vr.whisper-open l@ n>s type          ."  vr-settings vr.whisper-open l!" cr
     vr-settings vr.whisper-debug l@ n>s type         ."  vr-settings vr.whisper-debug l!" cr
+    save-mic
 
     vr-settings vr.calibrate-start l@ n>s type       ."  vr-settings vr.calibrate-start l!" cr
     vr-settings vr.eye-height sf@ 6 f>s$ type        ."  vr-settings vr.eye-height sf!" cr

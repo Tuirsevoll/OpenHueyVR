@@ -73,6 +73,10 @@ typedef struct VrOptions {
      * player's reach, the furthest a controller went from the head while it was measured, metres.
      * 0: not measured - the body sizes the arm from the eye height (vrbody.c) */
     float arm_reach;
+    /* which capture device Whisper listens to (voice.c). Empty is Auto: every active microphone,
+     * and the one that was actually spoken into. A name is that device's friendly name. Saved
+     * with the other options; if that device is not connected, capture uses Auto and says so. */
+    char whisper_mic[128];
 } VrOptions;
 extern VrOptions gVrOptions;
 
